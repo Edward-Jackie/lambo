@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 
-ARG GO_IMAGE=golang:1.27.4-alpine3.24
+ARG GO_IMAGE=golang:1.27.1-alpine3.24
 ARG RUNTIME_IMAGE=alpine:3.24.4
 
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build
+ENV GOTOOLCHAIN=local
 WORKDIR /src
 
 COPY backend/go.mod backend/go.sum ./
