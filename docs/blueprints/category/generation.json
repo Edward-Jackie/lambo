@@ -1,0 +1,21 @@
+{
+  "name": "category",
+  "version": "1.0.0",
+  "contractHash": "ceb075f5f2a6a9225a957c904d2e658e8f2d0e44ab379c6de5b5ee96b7a779b3",
+  "toolVersion": "lambo-blueprint/1",
+  "command": "lambo blueprint generate category",
+  "generatedAt": "2026-11-27T11:37:04Z",
+  "targets": [
+    "backend/internal/business/model/category_enum.go",
+    "frontend/apps/web-ele/src/views/business/category/dict.ts",
+    "backend/internal/business/seed/category_dict.sql",
+    "backend/internal/business/model/category.go",
+    "backend/internal/business/repository/category.go",
+    "backend/internal/business/service/category.go",
+    "backend/internal/business/handler/category.go",
+    "backend/internal/business/seed/category.sql",
+    "backend/internal/business/enum/category_enum.go",
+    "frontend/apps/web-ele/src/api/business/category.ts",
+    "frontend/apps/web-ele/src/views/business/category/data.ts"
+  ]
+}

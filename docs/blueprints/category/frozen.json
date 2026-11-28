@@ -1,0 +1,250 @@
+{
+  "name": "category",
+  "version": "1.0.0",
+  "contractHash": "ceb075f5f2a6a9225a957c904d2e658e8f2d0e44ab379c6de5b5ee96b7a779b3",
+  "schemaHash": "460c360cf19d0c8ef47a9674e62390c4bde57c61417b9ef1e624f63f73ea490e",
+  "toolVersion": "lambo-blueprint/1",
+  "frozenAt": "2026-11-27T10:43:41Z",
+  "auditPassed": true,
+  "contract": {
+    "version": "1.0.0",
+    "name": "category",
+    "domain": "business",
+    "title": "分类管理",
+    "description": "普通 CRUD 示例：演示字段契约、具名枚举、静态选项与单次生成的工程闭环。",
+    "requirement": "以分类为最小实体，验证从 Domain 契约到前后端起始代码的工程闭环；动态字典接入由 leave-request 示例覆盖。",
+    "api": "/api/categories",
+    "permission": "catalog:category",
+    "idType": "number",
+    "dataScope": {
+      "rule": "按角色数据范围过滤列表",
+      "ownerField": "created_by",
+      "deptField": "dept_id"
+    },
+    "enums": [
+      {
+        "name": "CategoryStatus",
+        "storageType": "number",
+        "description": "分类启停状态",
+        "field": "status",
+        "members": [
+          {
+            "key": "Enabled",
+            "value": 1,
+            "label": "启用",
+            "description": "正常展示与使用",
+            "tone": "success",
+            "sort": 1
+          },
+          {
+            "key": "Disabled",
+            "value": 0,
+            "label": "停用",
+            "description": "不再参与新增可选范围",
+            "tone": "info",
+            "sort": 2
+          }
+        ]
+      }
+    ],
+    "fields": [
+      {
+        "name": "name",
+        "label": "分类名称",
+        "type": "string",
+        "required": true,
+        "search": true,
+        "maxLength": 64,
+        "unique": true,
+        "modifyPolicy": "editable",
+        "description": "业务展示名称"
+      },
+      {
+        "name": "status",
+        "label": "状态",
+        "type": "enum",
+        "enum": "CategoryStatus",
+        "required": true,
+        "search": true,
+        "default": 1,
+        "modifyPolicy": "editable",
+        "description": "启停状态，普通编辑只允许在契约成员内取值"
+      },
+      {
+        "name": "sort",
+        "label": "排序",
+        "type": "number",
+        "required": true,
+        "default": 0,
+        "modifyPolicy": "editable",
+        "description": "展示顺序"
+      },
+      {
+        "name": "remark",
+        "label": "备注",
+        "type": "string",
+        "maxLength": 500,
+        "modifyPolicy": "editable",
+        "description": "可选补充说明"
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "新增分类成功",
+        "kind": "success",
+        "rule": "字段校验",
+        "expect": "必填与长度校验通过，状态默认启用，返回持久化记录"
+      },
+      {
+        "name": "组合查询与回显",
+        "kind": "success",
+        "rule": "查询契约",
+        "expect": "名称模糊匹配与状态相等筛选同时生效，列表回显中文状态"
+      },
+      {
+        "name": "非法状态拒绝",
+        "kind": "failure",
+        "rule": "枚举校验",
+        "expect": "提交契约外的状态值返回 400，不落库"
+      },
+      {
+        "name": "越权写入拒绝",
+        "kind": "failure",
+        "rule": "权限码",
+        "expect": "缺少 catalog:category:create 返回 403"
+      }
+    ]
+  },
+  "schema": {
+    "contractVersion": "1.0.0",
+    "contractHash": "ceb075f5f2a6a9225a957c904d2e658e8f2d0e44ab379c6de5b5ee96b7a779b3",
+    "name": "category",
+    "domain": "business",
+    "title": "分类管理",
+    "api": "/api/categories",
+    "permission": "catalog:category",
+    "idType": "number",
+    "fields": [
+      {
+        "name": "name",
+        "label": "分类名称",
+        "type": "string",
+        "goType": "string",
+        "required": true,
+        "search": true,
+        "readOnly": false,
+        "maxLength": 64,
+        "modifyPolicy": "editable",
+        "sensitive": false,
+        "unique": true,
+        "description": "业务展示名称"
+      },
+      {
+        "name": "status",
+        "label": "状态",
+        "type": "number",
+        "goType": "float64",
+        "enum": "CategoryStatus",
+        "required": true,
+        "search": true,
+        "readOnly": false,
+        "default": 1,
+        "options": [
+          {
+            "label": "启用",
+            "value": 1
+          },
+          {
+            "label": "停用",
+            "value": 0
+          }
+        ],
+        "modifyPolicy": "editable",
+        "sensitive": false,
+        "unique": false,
+        "description": "启停状态，普通编辑只允许在契约成员内取值"
+      },
+      {
+        "name": "sort",
+        "label": "排序",
+        "type": "number",
+        "goType": "float64",
+        "required": true,
+        "search": false,
+        "readOnly": false,
+        "default": 0,
+        "modifyPolicy": "editable",
+        "sensitive": false,
+        "unique": false,
+        "description": "展示顺序"
+      },
+      {
+        "name": "remark",
+        "label": "备注",
+        "type": "string",
+        "goType": "string",
+        "required": false,
+        "search": false,
+        "readOnly": false,
+        "maxLength": 500,
+        "modifyPolicy": "editable",
+        "sensitive": false,
+        "unique": false,
+        "description": "可选补充说明"
+      }
+    ],
+    "enums": [
+      {
+        "name": "CategoryStatus",
+        "storageType": "number",
+        "description": "分类启停状态",
+        "members": [
+          {
+            "key": "Enabled",
+            "value": 1,
+            "label": "启用",
+            "description": "正常展示与使用",
+            "tone": "success",
+            "sort": 1
+          },
+          {
+            "key": "Disabled",
+            "value": 0,
+            "label": "停用",
+            "description": "不再参与新增可选范围",
+            "tone": "info",
+            "sort": 2
+          }
+        ]
+      }
+    ],
+    "actions": null,
+    "dataScope": {
+      "ownerField": "created_by",
+      "deptField": "dept_id",
+      "rule": "按角色数据范围过滤列表"
+    },
+    "gaps": [
+      {
+        "rule": "字段唯一约束 name",
+        "reason": "生成器不推导唯一索引",
+        "action": "在模型与迁移中补唯一索引"
+      },
+      {
+        "rule": "数据范围 按角色数据范围过滤列表",
+        "reason": "生成器不生成行级范围过滤",
+        "action": "在 repository 列表与动作查询中应用后端范围条件"
+      }
+    ],
+    "targets": [
+      "backend/internal/business/model/category.go",
+      "backend/internal/business/repository/category.go",
+      "backend/internal/business/service/category.go",
+      "backend/internal/business/handler/category.go",
+      "backend/internal/business/seed/category.sql",
+      "backend/internal/business/enum/category_enum.go",
+      "frontend/apps/web-ele/src/api/business/category.ts",
+      "frontend/apps/web-ele/src/views/business/category/data.ts"
+    ]
+  }
+}

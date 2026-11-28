@@ -1,0 +1,581 @@
+{
+  "name": "leave-request",
+  "version": "1.0.0",
+  "contractHash": "75d65f5e5d2e96a03f0ea2ed57afd7e412363cecae313d814a4a0a4d1dfaf0dd",
+  "schemaHash": "4bc765c433be5178dcf35b8a69df870e89dedfeef86afda8fb3036026783e054",
+  "toolVersion": "lambo-blueprint/1",
+  "frozenAt": "2026-11-27T10:43:41Z",
+  "auditPassed": true,
+  "contract": {
+    "version": "1.0.0",
+    "name": "leave-request",
+    "domain": "business",
+    "title": "部门申请审批",
+    "description": "流程示例：员工提交申请、主管审核，覆盖状态流转、数据归属、并发冲突与自审拒绝。",
+    "requirement": "验证 AI 开发规范第 12 节从需求、业务蓝图、Domain 契约、Schema 草稿、第一次审核、冻结生成到最小业务闭环的完整路径。员工只能操作本人申请；主管只能审核本部门及以下的待审申请；禁止自审；重复动作与并发冲突由后端条件更新拒绝。",
+    "api": "/api/leave-requests",
+    "permission": "leave:request",
+    "idType": "number",
+    "dataScope": {
+      "rule": "按角色数据范围与部门归属过滤",
+      "ownerField": "applicant_id",
+      "deptField": "dept_id"
+    },
+    "enums": [
+      {
+        "name": "LeaveRequestStatus",
+        "storageType": "string",
+        "description": "申请单状态",
+        "field": "status",
+        "members": [
+          {
+            "key": "Draft",
+            "value": "draft",
+            "label": "草稿",
+            "description": "员工可编辑或提交",
+            "tone": "info",
+            "sort": 1
+          },
+          {
+            "key": "Submitted",
+            "value": "submitted",
+            "label": "待审核",
+            "description": "等待主管处理",
+            "tone": "warning",
+            "sort": 2
+          },
+          {
+            "key": "Approved",
+            "value": "approved",
+            "label": "已通过",
+            "description": "流程终止",
+            "tone": "success",
+            "sort": 3
+          },
+          {
+            "key": "Rejected",
+            "value": "rejected",
+            "label": "已驳回",
+            "description": "流程终止，可重新编辑后提交",
+            "tone": "danger",
+            "sort": 4
+          },
+          {
+            "key": "Withdrawn",
+            "value": "withdrawn",
+            "label": "已撤回",
+            "description": "员工主动撤回",
+            "tone": "info",
+            "sort": 5
+          }
+        ]
+      }
+    ],
+    "fields": [
+      {
+        "name": "title",
+        "label": "申请标题",
+        "type": "string",
+        "required": true,
+        "search": true,
+        "maxLength": 128,
+        "modifyPolicy": "editable",
+        "description": "本次申请的简要说明"
+      },
+      {
+        "name": "days",
+        "label": "申请天数",
+        "type": "number",
+        "required": true,
+        "default": 1,
+        "modifyPolicy": "editable",
+        "description": "需大于 0"
+      },
+      {
+        "name": "reason",
+        "label": "申请事由",
+        "type": "string",
+        "maxLength": 500,
+        "modifyPolicy": "editable",
+        "description": "可选补充说明"
+      },
+      {
+        "name": "status",
+        "label": "状态",
+        "type": "enum",
+        "enum": "LeaveRequestStatus",
+        "required": true,
+        "search": true,
+        "readOnly": true,
+        "default": "draft",
+        "modifyPolicy": "action",
+        "description": "只能由动作接口变更，普通编辑不可指定"
+      },
+      {
+        "name": "applicantId",
+        "label": "申请人",
+        "type": "number",
+        "required": true,
+        "readOnly": true,
+        "modifyPolicy": "backend",
+        "description": "由后端从会话写入，不进入提交体"
+      },
+      {
+        "name": "deptId",
+        "label": "所属部门",
+        "type": "number",
+        "required": true,
+        "readOnly": true,
+        "modifyPolicy": "backend",
+        "description": "由后端按数据范围写入"
+      },
+      {
+        "name": "approverId",
+        "label": "审核人",
+        "type": "number",
+        "readOnly": true,
+        "modifyPolicy": "action",
+        "description": "审核动作执行时由后端写入"
+      },
+      {
+        "name": "version",
+        "label": "版本号",
+        "type": "number",
+        "required": true,
+        "readOnly": true,
+        "default": 1,
+        "modifyPolicy": "backend",
+        "description": "乐观锁条件更新，防止并发覆盖"
+      }
+    ],
+    "actions": [
+      {
+        "name": "submit",
+        "label": "提交",
+        "from": [
+          "Draft",
+          "Rejected"
+        ],
+        "to": "Submitted",
+        "stateEnum": "LeaveRequestStatus",
+        "permission": "leave:request:submit",
+        "guard": "仅申请人本人可提交，标题与天数已校验，状态为草稿或已驳回",
+        "scope": "owner",
+        "idempotent": true,
+        "transactions": true,
+        "sideEffects": "写入提交时间；不产生外部调用",
+        "failure": "状态不符返回 409，非本人返回 403"
+      },
+      {
+        "name": "withdraw",
+        "label": "撤回",
+        "from": [
+          "Submitted"
+        ],
+        "to": "Withdrawn",
+        "stateEnum": "LeaveRequestStatus",
+        "permission": "leave:request:withdraw",
+        "guard": "仅申请人本人可撤回待审申请",
+        "scope": "owner",
+        "idempotent": true,
+        "transactions": true,
+        "failure": "已终态或非本人返回 409/403"
+      },
+      {
+        "name": "approve",
+        "label": "通过",
+        "from": [
+          "Submitted"
+        ],
+        "to": "Approved",
+        "stateEnum": "LeaveRequestStatus",
+        "permission": "leave:request:approve",
+        "guard": "主管角色、数据范围覆盖本部门及以下、禁止自审",
+        "scope": "deptAndChild",
+        "idempotent": true,
+        "transactions": true,
+        "sideEffects": "写入审核人与审核时间",
+        "failure": "自审、越部门、重复审核或并发冲突返回 403/409"
+      },
+      {
+        "name": "reject",
+        "label": "驳回",
+        "from": [
+          "Submitted"
+        ],
+        "to": "Rejected",
+        "stateEnum": "LeaveRequestStatus",
+        "permission": "leave:request:reject",
+        "guard": "主管角色、数据范围覆盖本部门及以下、禁止自审、需填写驳回意见",
+        "scope": "deptAndChild",
+        "idempotent": true,
+        "transactions": true,
+        "sideEffects": "写入审核人、审核时间与驳回意见",
+        "failure": "自审、越部门、重复审核或并发冲突返回 403/409"
+      }
+    ],
+    "scenarios": [
+      {
+        "name": "员工提交申请",
+        "kind": "success",
+        "rule": "submit",
+        "expect": "草稿变为待审核，写入提交时间，列表与详情同步刷新"
+      },
+      {
+        "name": "主管通过本部门申请",
+        "kind": "success",
+        "rule": "approve",
+        "expect": "待审核变为已通过，写入审核人，待办数减少"
+      },
+      {
+        "name": "撤回后不可再审核",
+        "kind": "success",
+        "rule": "withdraw",
+        "expect": "已撤回为终态，后续审核返回 409"
+      },
+      {
+        "name": "驳回后可重新提交",
+        "kind": "success",
+        "rule": "reject",
+        "expect": "已驳回申请可再次提交进入待审核"
+      },
+      {
+        "name": "禁止自审",
+        "kind": "failure",
+        "rule": "approve",
+        "expect": "申请人与审核人相同时返回 403"
+      },
+      {
+        "name": "非法状态拒绝",
+        "kind": "failure",
+        "rule": "submit",
+        "expect": "对已通过或已撤回申请提交返回 409"
+      },
+      {
+        "name": "越部门审核拒绝",
+        "kind": "failure",
+        "rule": "approve",
+        "expect": "数据范围不覆盖该部门返回 403"
+      },
+      {
+        "name": "重复动作与并发冲突",
+        "kind": "failure",
+        "rule": "approve",
+        "expect": "重复提交或版本不匹配返回 409，状态不回退"
+      },
+      {
+        "name": "普通编辑绕过状态",
+        "kind": "failure",
+        "rule": "字段修改策略",
+        "expect": "PUT 请求体包含 status 时返回 400，状态不变"
+      }
+    ]
+  },
+  "schema": {
+    "contractVersion": "1.0.0",
+    "contractHash": "75d65f5e5d2e96a03f0ea2ed57afd7e412363cecae313d814a4a0a4d1dfaf0dd",
+    "name": "leave-request",
+    "domain": "business",
+    "title": "部门申请审批",
+    "api": "/api/leave-requests",
+    "permission": "leave:request",
+    "idType": "number",
+    "fields": [
+      {
+        "name": "title",
+        "label": "申请标题",
+        "type": "string",
+        "goType": "string",
+        "required": true,
+        "search": true,
+        "readOnly": false,
+        "maxLength": 128,
+        "modifyPolicy": "editable",
+        "sensitive": false,
+        "unique": false,
+        "description": "本次申请的简要说明"
+      },
+      {
+        "name": "days",
+        "label": "申请天数",
+        "type": "number",
+        "goType": "float64",
+        "required": true,
+        "search": false,
+        "readOnly": false,
+        "default": 1,
+        "modifyPolicy": "editable",
+        "sensitive": false,
+        "unique": false,
+        "description": "需大于 0"
+      },
+      {
+        "name": "reason",
+        "label": "申请事由",
+        "type": "string",
+        "goType": "string",
+        "required": false,
+        "search": false,
+        "readOnly": false,
+        "maxLength": 500,
+        "modifyPolicy": "editable",
+        "sensitive": false,
+        "unique": false,
+        "description": "可选补充说明"
+      },
+      {
+        "name": "status",
+        "label": "状态",
+        "type": "string",
+        "goType": "string",
+        "enum": "LeaveRequestStatus",
+        "required": true,
+        "search": true,
+        "readOnly": true,
+        "maxLength": 64,
+        "default": "draft",
+        "options": [
+          {
+            "label": "草稿",
+            "value": "draft"
+          },
+          {
+            "label": "待审核",
+            "value": "submitted"
+          },
+          {
+            "label": "已通过",
+            "value": "approved"
+          },
+          {
+            "label": "已驳回",
+            "value": "rejected"
+          },
+          {
+            "label": "已撤回",
+            "value": "withdrawn"
+          }
+        ],
+        "modifyPolicy": "action",
+        "sensitive": false,
+        "unique": false,
+        "description": "只能由动作接口变更，普通编辑不可指定"
+      },
+      {
+        "name": "applicantId",
+        "label": "申请人",
+        "type": "number",
+        "goType": "float64",
+        "required": true,
+        "search": false,
+        "readOnly": true,
+        "modifyPolicy": "backend",
+        "sensitive": false,
+        "unique": false,
+        "description": "由后端从会话写入，不进入提交体"
+      },
+      {
+        "name": "deptId",
+        "label": "所属部门",
+        "type": "number",
+        "goType": "float64",
+        "required": true,
+        "search": false,
+        "readOnly": true,
+        "modifyPolicy": "backend",
+        "sensitive": false,
+        "unique": false,
+        "description": "由后端按数据范围写入"
+      },
+      {
+        "name": "approverId",
+        "label": "审核人",
+        "type": "number",
+        "goType": "float64",
+        "required": false,
+        "search": false,
+        "readOnly": true,
+        "modifyPolicy": "action",
+        "sensitive": false,
+        "unique": false,
+        "description": "审核动作执行时由后端写入"
+      },
+      {
+        "name": "version",
+        "label": "版本号",
+        "type": "number",
+        "goType": "float64",
+        "required": true,
+        "search": false,
+        "readOnly": true,
+        "default": 1,
+        "modifyPolicy": "backend",
+        "sensitive": false,
+        "unique": false,
+        "description": "乐观锁条件更新，防止并发覆盖"
+      }
+    ],
+    "enums": [
+      {
+        "name": "LeaveRequestStatus",
+        "storageType": "string",
+        "description": "申请单状态",
+        "members": [
+          {
+            "key": "Draft",
+            "value": "draft",
+            "label": "草稿",
+            "description": "员工可编辑或提交",
+            "tone": "info",
+            "sort": 1
+          },
+          {
+            "key": "Submitted",
+            "value": "submitted",
+            "label": "待审核",
+            "description": "等待主管处理",
+            "tone": "warning",
+            "sort": 2
+          },
+          {
+            "key": "Approved",
+            "value": "approved",
+            "label": "已通过",
+            "description": "流程终止",
+            "tone": "success",
+            "sort": 3
+          },
+          {
+            "key": "Rejected",
+            "value": "rejected",
+            "label": "已驳回",
+            "description": "流程终止，可重新编辑后提交",
+            "tone": "danger",
+            "sort": 4
+          },
+          {
+            "key": "Withdrawn",
+            "value": "withdrawn",
+            "label": "已撤回",
+            "description": "员工主动撤回",
+            "tone": "info",
+            "sort": 5
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "name": "submit",
+        "label": "提交",
+        "from": [
+          "Draft",
+          "Rejected"
+        ],
+        "to": "Submitted",
+        "stateEnum": "LeaveRequestStatus",
+        "permission": "leave:request:submit",
+        "guard": "仅申请人本人可提交，标题与天数已校验，状态为草稿或已驳回",
+        "scope": "owner",
+        "idempotent": true,
+        "sideEffects": "写入提交时间；不产生外部调用",
+        "failure": "状态不符返回 409，非本人返回 403",
+        "transactions": true
+      },
+      {
+        "name": "withdraw",
+        "label": "撤回",
+        "from": [
+          "Submitted"
+        ],
+        "to": "Withdrawn",
+        "stateEnum": "LeaveRequestStatus",
+        "permission": "leave:request:withdraw",
+        "guard": "仅申请人本人可撤回待审申请",
+        "scope": "owner",
+        "idempotent": true,
+        "failure": "已终态或非本人返回 409/403",
+        "transactions": true
+      },
+      {
+        "name": "approve",
+        "label": "通过",
+        "from": [
+          "Submitted"
+        ],
+        "to": "Approved",
+        "stateEnum": "LeaveRequestStatus",
+        "permission": "leave:request:approve",
+        "guard": "主管角色、数据范围覆盖本部门及以下、禁止自审",
+        "scope": "deptAndChild",
+        "idempotent": true,
+        "sideEffects": "写入审核人与审核时间",
+        "failure": "自审、越部门、重复审核或并发冲突返回 403/409",
+        "transactions": true
+      },
+      {
+        "name": "reject",
+        "label": "驳回",
+        "from": [
+          "Submitted"
+        ],
+        "to": "Rejected",
+        "stateEnum": "LeaveRequestStatus",
+        "permission": "leave:request:reject",
+        "guard": "主管角色、数据范围覆盖本部门及以下、禁止自审、需填写驳回意见",
+        "scope": "deptAndChild",
+        "idempotent": true,
+        "sideEffects": "写入审核人、审核时间与驳回意见",
+        "failure": "自审、越部门、重复审核或并发冲突返回 403/409",
+        "transactions": true
+      }
+    ],
+    "dataScope": {
+      "ownerField": "applicant_id",
+      "deptField": "dept_id",
+      "rule": "按角色数据范围与部门归属过滤"
+    },
+    "gaps": [
+      {
+        "rule": "动作 submit",
+        "reason": "生成器只产出通用 CRUD，不生成状态校验、权限与条件更新",
+        "action": "在 service 手写动作方法，后端同时校验当前状态、权限与数据范围"
+      },
+      {
+        "rule": "动作 withdraw",
+        "reason": "生成器只产出通用 CRUD，不生成状态校验、权限与条件更新",
+        "action": "在 service 手写动作方法，后端同时校验当前状态、权限与数据范围"
+      },
+      {
+        "rule": "动作 approve",
+        "reason": "生成器只产出通用 CRUD，不生成状态校验、权限与条件更新",
+        "action": "在 service 手写动作方法，后端同时校验当前状态、权限与数据范围"
+      },
+      {
+        "rule": "动作 reject",
+        "reason": "生成器只产出通用 CRUD，不生成状态校验、权限与条件更新",
+        "action": "在 service 手写动作方法，后端同时校验当前状态、权限与数据范围"
+      },
+      {
+        "rule": "数据范围 按角色数据范围与部门归属过滤",
+        "reason": "生成器不生成行级范围过滤",
+        "action": "在 repository 列表与动作查询中应用后端范围条件"
+      },
+      {
+        "rule": "初始状态赋值 status",
+        "reason": "只读字段不进入 Payload，生成器不会在新增时写入默认值",
+        "action": "在手写创建逻辑中显式写入初始状态，禁止由请求体指定"
+      }
+    ],
+    "targets": [
+      "backend/internal/business/model/leave_request.go",
+      "backend/internal/business/repository/leave_request.go",
+      "backend/internal/business/service/leave_request.go",
+      "backend/internal/business/handler/leave_request.go",
+      "backend/internal/business/seed/leave_request.sql",
+      "backend/internal/business/enum/leave_request_enum.go",
+      "frontend/apps/web-ele/src/api/business/leave-request.ts",
+      "frontend/apps/web-ele/src/views/business/leave-request/data.ts"
+    ]
+  }
+}

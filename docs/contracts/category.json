@@ -1,0 +1,40 @@
+{
+  "version": "1.0.0",
+  "name": "category",
+  "domain": "business",
+  "title": "分类管理",
+  "description": "普通 CRUD 示例：演示字段契约、具名枚举、静态选项与单次生成的工程闭环。",
+  "requirement": "以分类为最小实体，验证从 Domain 契约到前后端起始代码的工程闭环；动态字典接入由 leave-request 示例覆盖。",
+  "api": "/api/categories",
+  "permission": "catalog:category",
+  "idType": "number",
+  "dataScope": {
+    "rule": "按角色数据范围过滤列表",
+    "ownerField": "created_by",
+    "deptField": "dept_id"
+  },
+  "enums": [
+    {
+      "name": "CategoryStatus",
+      "storageType": "number",
+      "description": "分类启停状态",
+      "field": "status",
+      "members": [
+        { "key": "Enabled", "value": 1, "label": "启用", "description": "正常展示与使用", "tone": "success", "sort": 1 },
+        { "key": "Disabled", "value": 0, "label": "停用", "description": "不再参与新增可选范围", "tone": "info", "sort": 2 }
+      ]
+    }
+  ],
+  "fields": [
+    { "name": "name", "label": "分类名称", "type": "string", "required": true, "search": true, "maxLength": 64, "unique": true, "modifyPolicy": "editable", "description": "业务展示名称" },
+    { "name": "status", "label": "状态", "type": "enum", "enum": "CategoryStatus", "required": true, "search": true, "default": 1, "modifyPolicy": "editable", "description": "启停状态，普通编辑只允许在契约成员内取值" },
+    { "name": "sort", "label": "排序", "type": "number", "required": true, "default": 0, "modifyPolicy": "editable", "description": "展示顺序" },
+    { "name": "remark", "label": "备注", "type": "string", "maxLength": 500, "modifyPolicy": "editable", "description": "可选补充说明" }
+  ],
+  "scenarios": [
+    { "name": "新增分类成功", "kind": "success", "rule": "字段校验", "expect": "必填与长度校验通过，状态默认启用，返回持久化记录" },
+    { "name": "组合查询与回显", "kind": "success", "rule": "查询契约", "expect": "名称模糊匹配与状态相等筛选同时生效，列表回显中文状态" },
+    { "name": "非法状态拒绝", "kind": "failure", "rule": "枚举校验", "expect": "提交契约外的状态值返回 400，不落库" },
+    { "name": "越权写入拒绝", "kind": "failure", "rule": "权限码", "expect": "缺少 catalog:category:create 返回 403" }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "leave-request",
+  "version": "1.0.0",
+  "contractHash": "75d65f5e5d2e96a03f0ea2ed57afd7e412363cecae313d814a4a0a4d1dfaf0dd",
+  "toolVersion": "lambo-blueprint/1",
+  "command": "lambo blueprint generate leave-request",
+  "generatedAt": "2026-11-27T11:50:03Z",
+  "targets": [
+    "backend/internal/business/model/leave_request_enum.go",
+    "frontend/apps/web-ele/src/views/business/leave-request/dict.ts",
+    "backend/internal/business/seed/leave_request_dict.sql",
+    "backend/internal/business/model/leave_request_contract.go",
+    "backend/internal/business/model/leave_request.go",
+    "backend/internal/business/repository/leave_request.go",
+    "backend/internal/business/service/leave_request.go",
+    "backend/internal/business/handler/leave_request.go",
+    "backend/internal/business/seed/leave_request.sql",
+    "backend/internal/business/enum/leave_request_enum.go",
+    "frontend/apps/web-ele/src/api/business/leave-request.ts",
+    "frontend/apps/web-ele/src/views/business/leave-request/data.ts"
+  ]
+}
