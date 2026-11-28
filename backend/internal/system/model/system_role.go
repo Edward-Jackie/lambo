@@ -30,6 +30,8 @@ type SystemRole struct {
 	Name string `json:"name" gorm:"column:name;not null;size:64;index"`
 	// 状态
 	Enabled bool `json:"enabled" gorm:"column:enabled;not null;index"`
+	// 数据范围；默认 self，未配置的历史行按「默认拒绝」解析
+	DataScope DataScope `json:"dataScope" gorm:"column:data_scope;not null;size:32;default:'self'"`
 	// 备注
 	Remark    *string   `json:"remark,omitempty" gorm:"column:remark;size:500"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -39,20 +41,24 @@ type SystemRole struct {
 func (m *SystemRole) TableName() string { return "system_role" }
 
 // SystemRolePayload 仅接收可编辑字段；指针区分缺省与合法零值。
+// DataScope 为可选：数据范围的正式配置走独立的 system:datascope:* 接口，
+// 普通角色编辑不写入该列，避免绕过独立权限提升数据范围。
 type SystemRolePayload struct {
-	MenuIDs []uint64 `json:"menuIds"`
-	Code    *string  `json:"code"`
-	Name    *string  `json:"name"`
-	Enabled *bool    `json:"enabled"`
-	Remark  *string  `json:"remark"`
+	MenuIDs   []uint64   `json:"menuIds"`
+	Code      *string    `json:"code"`
+	Name      *string    `json:"name"`
+	Enabled   *bool      `json:"enabled"`
+	DataScope *DataScope `json:"dataScope"`
+	Remark    *string    `json:"remark"`
 }
 
 type SystemRoleQuery struct {
-	Page     int     `form:"page"`
-	PageSize int     `form:"pageSize"`
-	Code     *string `form:"code"`
-	Name     *string `form:"name"`
-	Enabled  *bool   `form:"enabled"`
+	Page      int        `form:"page"`
+	PageSize  int        `form:"pageSize"`
+	Code      *string    `form:"code"`
+	Name      *string    `form:"name"`
+	Enabled   *bool      `form:"enabled"`
+	DataScope *DataScope `form:"dataScope"`
 }
 
 type SystemRolePage struct {
@@ -65,6 +71,10 @@ func (p *SystemRolePayload) ApplyDefaults() {
 	if p.Enabled == nil {
 		value := true
 		p.Enabled = &value
+	}
+	if p.DataScope == nil {
+		value := DataScopeSelf
+		p.DataScope = &value
 	}
 }
 
@@ -113,6 +123,10 @@ func (p *SystemRolePayload) Validate() error {
 			return invalid("请选择有效的状态")
 		}
 
+	}
+	// 可选字段：仅校验取值，未登记的值返回可诊断错误而不是静默降级。
+	if p.DataScope != nil && !p.DataScope.Valid() {
+		return fmt.Errorf("%w: 未知的数据范围 %q", ErrSystemRoleInvalid, string(*p.DataScope))
 	}
 	if p.Remark == nil {
 
@@ -171,6 +185,9 @@ func (p *SystemRoleQuery) Validate() error {
 			return invalid("请选择有效的状态")
 		}
 
+	}
+	if p.DataScope != nil && !p.DataScope.Valid() {
+		return fmt.Errorf("%w: 未知的数据范围 %q", ErrSystemRoleInvalid, string(*p.DataScope))
 	}
 	return nil
 }

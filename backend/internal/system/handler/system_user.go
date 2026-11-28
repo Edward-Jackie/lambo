@@ -199,6 +199,15 @@ func (h *SystemUserHandler) decodeSystemUserPayload(ctx *gin.Context) (model.Sys
 			if err := json.Unmarshal(value, &payload.RoleIDs); err != nil || payload.RoleIDs == nil {
 				return model.SystemUserPayload{}, invalid
 			}
+		case "deptId":
+			// 0 是合法的「未分配部门」，不按缺省处理；上限由 payload.Validate 校验。
+			if err := json.Unmarshal(value, &payload.DeptID); err != nil || payload.DeptID == nil {
+				return model.SystemUserPayload{}, invalid
+			}
+		case "postIds":
+			if err := json.Unmarshal(value, &payload.PostIDs); err != nil || payload.PostIDs == nil {
+				return model.SystemUserPayload{}, invalid
+			}
 		case "password":
 			if err := json.Unmarshal(value, &payload.Password); err != nil || payload.Password == nil {
 				return model.SystemUserPayload{}, invalid

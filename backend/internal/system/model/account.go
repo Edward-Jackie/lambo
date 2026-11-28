@@ -9,6 +9,8 @@ const (
 )
 
 // Account 是本地管理后台账号，与既有用户示例表隔离。
+// 数据范围相关字段是 loadAccess 在鉴权时计算出的内存投影（gorm:"-"），
+// 不参与迁移与扫描；持久化由 SystemUser 的 dept_id 列负责。
 type Account struct {
 	ID           uint64 `gorm:"primaryKey"`
 	Username     string `gorm:"size:64;not null;uniqueIndex"`
@@ -21,9 +23,26 @@ type Account struct {
 	Roles        []SystemRole `gorm:"-" json:"-"`
 	Codes        []string     `gorm:"-" json:"-"`
 	Menus        []SystemMenu `gorm:"-" json:"-"`
+	// 数据范围快照：多角色合并结果、账号归属部门、自定义部门列表与部门路径。
+	DataScope     DataScope `gorm:"-" json:"-"`
+	DeptID        uint64    `gorm:"-" json:"-"`
+	DeptAncestors string    `gorm:"-" json:"-"`
+	CustomDeptIDs []uint64  `gorm:"-" json:"-"`
 }
 
 func (*Account) TableName() string { return "lambo_accounts" }
+
+// Scope 把账号的数据范围快照转换为可注入请求 context 的描述，
+// 供 repository.ApplyDataScope 在后端执行过滤。
+func (a *Account) Scope() ScopeContext {
+	return ScopeContext{
+		ActorID:       a.ID,
+		Scope:         a.DataScope,
+		DeptID:        a.DeptID,
+		DeptAncestors: a.DeptAncestors,
+		CustomDeptIDs: append([]uint64(nil), a.CustomDeptIDs...),
+	}
+}
 
 // Session 仅持久化令牌摘要，登出后立即撤销服务端会话。
 type Session struct {

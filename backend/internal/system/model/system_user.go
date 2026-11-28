@@ -28,11 +28,17 @@ type SystemUser struct {
 	PasswordHash string   `json:"-" gorm:"size:100;not null"`
 	RoleIDs      []uint64 `json:"roleIds" gorm:"-"`
 	RoleNames    string   `json:"roleNames" gorm:"-"`
-	ID           uint64   `json:"id" gorm:"primaryKey"`
+	// 岗位关联与部门/岗位回显字段均由 repository 的关系表聚合填充。
+	PostIDs   []uint64 `json:"postIds" gorm:"-"`
+	PostNames string   `json:"postNames" gorm:"-"`
+	DeptName  string   `json:"deptName" gorm:"-"`
+	ID        uint64   `json:"id" gorm:"primaryKey"`
 	// 用户名
 	Username string `json:"username" gorm:"column:username;not null;size:64;uniqueIndex:ux_lambo_accounts_username"`
 	// 姓名
 	RealName string `json:"realName" gorm:"column:real_name;not null;size:64;index"`
+	// 归属部门；0 表示未分配
+	DeptID uint64 `json:"deptId" gorm:"column:dept_id;not null;default:0;index"`
 	// 状态
 	Enabled bool `json:"enabled" gorm:"column:enabled;not null;index"`
 	// 备注
@@ -44,8 +50,11 @@ type SystemUser struct {
 func (m *SystemUser) TableName() string { return "lambo_accounts" }
 
 // SystemUserPayload 仅接收可编辑字段；指针区分缺省与合法零值。
+// DeptID 缺省时 repository 保持原值不覆盖；PostIDs 缺省时按空列表替换岗位关联。
 type SystemUserPayload struct {
 	RoleIDs  []uint64 `json:"roleIds"`
+	PostIDs  []uint64 `json:"postIds"`
+	DeptID   *uint64  `json:"deptId"`
 	Password *string  `json:"password,omitempty"`
 	Username *string  `json:"username"`
 	RealName *string  `json:"realName"`
@@ -55,6 +64,7 @@ type SystemUserPayload struct {
 
 type SystemUserQuery struct {
 	RoleID   *uint64 `form:"roleId"`
+	DeptID   *uint64 `form:"deptId"`
 	Page     int     `form:"page"`
 	PageSize int     `form:"pageSize"`
 	Username *string `form:"username"`
@@ -72,6 +82,10 @@ func (p *SystemUserPayload) ApplyDefaults() {
 	if p.Enabled == nil {
 		value := true
 		p.Enabled = &value
+	}
+	if p.DeptID == nil {
+		value := uint64(0)
+		p.DeptID = &value
 	}
 }
 
@@ -120,6 +134,19 @@ func (p *SystemUserPayload) Validate() error {
 			return invalid("请选择有效的状态")
 		}
 
+	}
+	if p.DeptID != nil && *p.DeptID > 9007199254740991 {
+		return invalid("部门 ID 无效")
+	}
+	if len(p.PostIDs) > 100 {
+		return invalid("岗位最多 100 个")
+	}
+	seen := make(map[uint64]bool, len(p.PostIDs))
+	for _, id := range p.PostIDs {
+		if id == 0 || id > 9007199254740991 || seen[id] {
+			return invalid("岗位 ID 无效或重复")
+		}
+		seen[id] = true
 	}
 	if p.Remark == nil {
 
@@ -178,6 +205,9 @@ func (p *SystemUserQuery) Validate() error {
 			return invalid("请选择有效的状态")
 		}
 
+	}
+	if p.DeptID != nil && *p.DeptID > 9007199254740991 {
+		return invalid("部门 ID 无效")
 	}
 	return nil
 }

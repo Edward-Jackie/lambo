@@ -4,10 +4,11 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
+
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"strings"
 )
 
 type SystemUserRepository interface {
@@ -29,6 +30,22 @@ func (r *systemUserRepository) ListSystemUser(ctx context.Context, query model.S
 	db := r.db.WithContext(ctx).Model(&model.SystemUser{})
 	if query.RoleID != nil {
 		db = db.Where("id IN (?)", r.db.Model(&model.AccountRole{}).Select("account_id").Where("role_id=?", *query.RoleID))
+	}
+	if query.DeptID != nil {
+		// 按部门筛选含「本部门及以下」：祖先路径前缀匹配，参数全部绑定。
+		var ancestors []string
+		if err := r.db.WithContext(ctx).Table("system_dept").Where("id=?", *query.DeptID).Pluck("ancestors", &ancestors).Error; err != nil {
+			return nil, err
+		}
+		value := ""
+		if len(ancestors) > 0 {
+			value = ancestors[0]
+		}
+		expr, err := deptTreeCondition("dept_id", *query.DeptID, value)
+		if err != nil {
+			return nil, err
+		}
+		db = db.Where(expr)
 	}
 	if query.Username != nil {
 
@@ -82,7 +99,10 @@ func (r *systemUserRepository) CreateSystemUser(ctx context.Context, item *model
 		if err := model.ValidateSystemUserID(item.ID); err != nil {
 			return err
 		}
-		return setAccountRoles(tx, ctx, item.ID, item.RoleIDs)
+		if err := setAccountRoles(tx, ctx, item.ID, item.RoleIDs); err != nil {
+			return err
+		}
+		return setAccountPosts(tx, item.ID, item.PostIDs)
 	})
 }
 
@@ -103,17 +123,26 @@ func (r *systemUserRepository) UpdateSystemUser(ctx context.Context, id uint64, 
 			return err
 		}
 		// 使用字段白名单和 map 保留零值，缺省的可选字段写入 NULL；不修改只读字段。
+		// dept_id/postIds 缺省时保持原关联，避免尚未携带新字段的客户端误清空归属。
 		values := map[string]interface{}{
 			"username":  payload.Username,
 			"real_name": payload.RealName,
 			"enabled":   payload.Enabled,
 			"remark":    payload.Remark,
 		}
+		if payload.DeptID != nil {
+			values["dept_id"] = *payload.DeptID
+		}
 		if err := tx.Model(&item).Updates(values).Error; err != nil {
 			return err
 		}
 		if err := setAccountRoles(tx, ctx, id, payload.RoleIDs); err != nil {
 			return err
+		}
+		if payload.PostIDs != nil {
+			if err := setAccountPosts(tx, id, payload.PostIDs); err != nil {
+				return err
+			}
 		}
 		if err := revokeAccount(tx, id); err != nil {
 			return err
@@ -142,6 +171,9 @@ func (r *systemUserRepository) DeleteSystemUser(ctx context.Context, id uint64) 
 			return err
 		}
 		if err := tx.Where("account_id=?", id).Delete(&model.AccountRole{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("account_id=?", id).Delete(&model.AccountPost{}).Error; err != nil {
 			return err
 		}
 		if err := revokeAccount(tx, id); err != nil {

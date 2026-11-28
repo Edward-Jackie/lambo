@@ -54,8 +54,14 @@ func (s *systemUserService) CreateSystemUser(ctx context.Context, payload model.
 	if err != nil {
 		return nil, err
 	}
+	// 部门与岗位由后端写入：DeptID 缺省为 0（未分配），PostIDs 缺省为空列表。
+	// repository 会据此建立 account_post 关联，账号的数据范围也在鉴权时按此部门计算。
+	deptID := uint64(0)
+	if payload.DeptID != nil {
+		deptID = *payload.DeptID
+	}
 	item := &model.SystemUser{
-		PasswordHash: hash, RoleIDs: payload.RoleIDs,
+		PasswordHash: hash, RoleIDs: payload.RoleIDs, PostIDs: payload.PostIDs, DeptID: deptID,
 
 		Username: *payload.Username,
 		RealName: *payload.RealName,
