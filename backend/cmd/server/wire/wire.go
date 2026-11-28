@@ -26,8 +26,18 @@ var RepositorySet = wire.NewSet(
 	sysrepository.NewSystemUserRepository,
 	sysrepository.NewSystemRoleRepository,
 	sysrepository.NewSystemMenuRepository,
+	// 部门、岗位、数据范围与字典、参数、日志、文件能力。
+	sysrepository.NewSystemDeptRepository,
+	sysrepository.NewSystemPostRepository,
+	sysrepository.NewDataScopeConfigRepository,
+	sysrepository.NewDictRepository,
+	sysrepository.NewConfigRepository,
+	sysrepository.NewAuditRepository,
+	sysrepository.NewFileRepository,
 	bizrepository.NewRepository,
 	bizrepository.NewCategoryRepository,
+	// 部门申请审批流程示例。
+	bizrepository.NewLeaveRequestRepository,
 )
 
 var ServiceSet = wire.NewSet(
@@ -36,8 +46,16 @@ var ServiceSet = wire.NewSet(
 	sysservice.NewSystemUserService,
 	sysservice.NewSystemRoleService,
 	sysservice.NewSystemMenuService,
+	sysservice.NewSystemDeptService,
+	sysservice.NewSystemPostService,
+	sysservice.NewDataScopeService,
+	sysservice.NewDictService,
+	sysservice.NewConfigService,
+	sysservice.NewAuditService,
+	sysservice.NewFileService,
 	bizservice.NewService,
 	bizservice.NewCategoryService,
+	bizservice.NewLeaveRequestService,
 )
 
 var HandlerSet = wire.NewSet(
@@ -46,8 +64,16 @@ var HandlerSet = wire.NewSet(
 	syshandler.NewSystemUserHandler,
 	syshandler.NewSystemRoleHandler,
 	syshandler.NewSystemMenuHandler,
+	syshandler.NewSystemDeptHandler,
+	syshandler.NewSystemPostHandler,
+	syshandler.NewSystemDataScopeHandler,
+	syshandler.NewDictHandler,
+	syshandler.NewConfigHandler,
+	syshandler.NewAuditHandler,
+	syshandler.NewFileHandler,
 	bizhandler.NewHandler,
 	bizhandler.NewCategoryHandler,
+	bizhandler.NewLeaveRequestHandler,
 )
 
 func NewWire(*viper.Viper, *log.Logger) (*gin.Engine, func(), error) {

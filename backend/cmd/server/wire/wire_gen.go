@@ -42,6 +42,9 @@ func NewWire(viperViper *viper.Viper, logger *log.Logger) (*gin.Engine, func(), 
 	categoryRepository := repository2.NewCategoryRepository(repository3)
 	categoryService := service2.NewCategoryService(serviceService, categoryRepository)
 	categoryHandler := handler2.NewCategoryHandler(handler3, categoryService)
+	leaveRequestRepository := repository2.NewLeaveRequestRepository(repository3)
+	leaveRequestService := service2.NewLeaveRequestService(serviceService, leaveRequestRepository)
+	leaveRequestHandler := handler2.NewLeaveRequestHandler(handler3, leaveRequestService)
 	service3 := service.NewService(logger)
 	systemUserRepository := repository.NewSystemUserRepository(repositoryRepository)
 	systemUserService := service.NewSystemUserService(service3, systemUserRepository)
@@ -52,7 +55,28 @@ func NewWire(viperViper *viper.Viper, logger *log.Logger) (*gin.Engine, func(), 
 	systemMenuRepository := repository.NewSystemMenuRepository(repositoryRepository)
 	systemMenuService := service.NewSystemMenuService(service3, systemMenuRepository)
 	systemMenuHandler := handler.NewSystemMenuHandler(handlerHandler, systemMenuService)
-	engine, err := provideEngine(logger, authHandler, categoryHandler, systemUserHandler, systemRoleHandler, systemMenuHandler)
+	systemDeptRepository := repository.NewSystemDeptRepository(repositoryRepository)
+	systemDeptService := service.NewSystemDeptService(service3, systemDeptRepository)
+	systemDeptHandler := handler.NewSystemDeptHandler(handlerHandler, systemDeptService)
+	systemPostRepository := repository.NewSystemPostRepository(repositoryRepository)
+	systemPostService := service.NewSystemPostService(service3, systemPostRepository)
+	systemPostHandler := handler.NewSystemPostHandler(handlerHandler, systemPostService)
+	dataScopeConfigRepository := repository.NewDataScopeConfigRepository(repositoryRepository)
+	dataScopeService := service.NewDataScopeService(service3, dataScopeConfigRepository)
+	systemDataScopeHandler := handler.NewSystemDataScopeHandler(handlerHandler, dataScopeService)
+	dictRepository := repository.NewDictRepository(repositoryRepository)
+	dictService := service.NewDictService(service3, dictRepository)
+	dictHandler := handler.NewDictHandler(handlerHandler, dictService)
+	configRepository := repository.NewConfigRepository(repositoryRepository)
+	configService := service.NewConfigService(service3, configRepository)
+	configHandler := handler.NewConfigHandler(handlerHandler, configService)
+	auditRepository := repository.NewAuditRepository(repositoryRepository)
+	auditService := service.NewAuditService(service3, auditRepository)
+	auditHandler := handler.NewAuditHandler(handlerHandler, auditService)
+	fileRepository := repository.NewFileRepository(repositoryRepository)
+	fileService := service.NewFileService(service3, fileRepository, viperViper)
+	fileHandler := handler.NewFileHandler(handlerHandler, fileService)
+	engine, err := provideEngine(logger, authHandler, categoryHandler, leaveRequestHandler, systemUserHandler, systemRoleHandler, systemMenuHandler, systemDeptHandler, systemPostHandler, systemDataScopeHandler, dictHandler, configHandler, auditHandler, fileHandler, db)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
@@ -68,9 +92,9 @@ var ServerSet = wire.NewSet(provideEngine)
 
 var RepositorySet = wire.NewSet(
 	provideDb,
-	provideMenuCatalog, repository.NewRepository, repository.NewAuthRepository, repository.NewSystemUserRepository, repository.NewSystemRoleRepository, repository.NewSystemMenuRepository, repository2.NewRepository, repository2.NewCategoryRepository,
+	provideMenuCatalog, repository.NewRepository, repository.NewAuthRepository, repository.NewSystemUserRepository, repository.NewSystemRoleRepository, repository.NewSystemMenuRepository, repository.NewSystemDeptRepository, repository.NewSystemPostRepository, repository.NewDataScopeConfigRepository, repository.NewDictRepository, repository.NewConfigRepository, repository.NewAuditRepository, repository.NewFileRepository, repository2.NewRepository, repository2.NewCategoryRepository, repository2.NewLeaveRequestRepository,
 )
 
-var ServiceSet = wire.NewSet(service.NewService, service.NewAuthService, service.NewSystemUserService, service.NewSystemRoleService, service.NewSystemMenuService, service2.NewService, service2.NewCategoryService)
+var ServiceSet = wire.NewSet(service.NewService, service.NewAuthService, service.NewSystemUserService, service.NewSystemRoleService, service.NewSystemMenuService, service.NewSystemDeptService, service.NewSystemPostService, service.NewDataScopeService, service.NewDictService, service.NewConfigService, service.NewAuditService, service.NewFileService, service2.NewService, service2.NewCategoryService, service2.NewLeaveRequestService)
 
-var HandlerSet = wire.NewSet(handler.NewHandler, handler.NewAuthHandler, handler.NewSystemUserHandler, handler.NewSystemRoleHandler, handler.NewSystemMenuHandler, handler2.NewHandler, handler2.NewCategoryHandler)
+var HandlerSet = wire.NewSet(handler.NewHandler, handler.NewAuthHandler, handler.NewSystemUserHandler, handler.NewSystemRoleHandler, handler.NewSystemMenuHandler, handler.NewSystemDeptHandler, handler.NewSystemPostHandler, handler.NewSystemDataScopeHandler, handler.NewDictHandler, handler.NewConfigHandler, handler.NewAuditHandler, handler.NewFileHandler, handler2.NewHandler, handler2.NewCategoryHandler, handler2.NewLeaveRequestHandler)

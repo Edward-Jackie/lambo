@@ -18,26 +18,53 @@ import (
 	"gorm.io/gorm"
 )
 
+// routeRegistrar 是系统模块共用的路由注册契约，装配层不感知具体模块内部实现。
+type routeRegistrar interface {
+	RegisterRoutes(router gin.IRouter, authorize func(*gin.Context, string) bool) error
+}
+
 // provideEngine 在装配层挂载两区路由，平台包不感知具体模块。
+// 数据范围快照统一在会话组内注入，业务列表查询从 ctx 读取，不接受前端参数。
 func provideEngine(
 	logger *log.Logger,
 	authHandler *syshandler.AuthHandler,
 	categoryHandler *bizhandler.CategoryHandler,
+	leaveRequestHandler *bizhandler.LeaveRequestHandler,
 	userHandler *syshandler.SystemUserHandler,
 	roleHandler *syshandler.SystemRoleHandler,
 	menuHandler *syshandler.SystemMenuHandler,
+	deptHandler *syshandler.SystemDeptHandler,
+	postHandler *syshandler.SystemPostHandler,
+	dataScopeHandler *syshandler.SystemDataScopeHandler,
+	dictHandler *syshandler.DictHandler,
+	configHandler *syshandler.ConfigHandler,
+	auditHandler *syshandler.AuditHandler,
+	fileHandler *syshandler.FileHandler,
+	db *gorm.DB,
 ) (*gin.Engine, error) {
-	if logger == nil || authHandler == nil || categoryHandler == nil || userHandler == nil || roleHandler == nil || menuHandler == nil {
-		return nil, fmt.Errorf("HTTP 服务缺少认证或分类依赖")
+	if logger == nil || authHandler == nil || categoryHandler == nil || leaveRequestHandler == nil ||
+		userHandler == nil || roleHandler == nil || menuHandler == nil || deptHandler == nil ||
+		postHandler == nil || dataScopeHandler == nil || dictHandler == nil ||
+		configHandler == nil || auditHandler == nil || fileHandler == nil || db == nil {
+		return nil, fmt.Errorf("HTTP 服务缺少认证、业务模块或数据库依赖")
 	}
-	r := httpserver.NewEngine()
+	// 就绪检查使用真实连接池 Ping，未注入时 /readyz 会一直报告 degraded。
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, fmt.Errorf("读取数据库连接池失败：%w", err)
+	}
+	r := httpserver.NewEngineWithChecks(httpserver.PingFromDB(sqlDB))
 	authHandler.RegisterRoutes(r)
-	if err := categoryHandler.RegisterRoutes(r.Group("", authHandler.RequireSession()), authHandler.Authorize); err != nil {
-		return nil, err
+	// 会话组统一注入数据范围快照，保证后端行级过滤使用的是本次鉴权的最新授权。
+	group := r.Group("", authHandler.RequireSession(), syshandler.InjectDataScope)
+	registrars := []routeRegistrar{
+		categoryHandler, leaveRequestHandler,
+		userHandler, roleHandler, menuHandler,
+		deptHandler, postHandler, dataScopeHandler,
+		dictHandler, configHandler, auditHandler, fileHandler,
 	}
-	group := r.Group("", authHandler.RequireSession())
-	for _, register := range []func() error{func() error { return userHandler.RegisterRoutes(group, authHandler.Authorize) }, func() error { return roleHandler.RegisterRoutes(group, authHandler.Authorize) }, func() error { return menuHandler.RegisterRoutes(group, authHandler.Authorize) }} {
-		if err := register(); err != nil {
+	for _, registrar := range registrars {
+		if err := registrar.RegisterRoutes(group, authHandler.Authorize); err != nil {
 			return nil, err
 		}
 	}
@@ -45,9 +72,39 @@ func provideEngine(
 	return r, nil
 }
 
-// provideMenuCatalog 汇集已装配模块的页面和权限定义。
+// provideMenuCatalog 汇集已装配模块的页面和权限定义；授权关系仍由数据库维护。
 func provideMenuCatalog() sysmodel.MenuCatalog {
-	return sysmodel.NewMenuCatalog(bizhandler.CategoryMenuRegistration())
+	modules := []sysmodel.MenuRegistration{
+		bizhandler.CategoryMenuRegistration(),
+		bizhandler.LeaveRequestMenuRegistration(),
+	}
+	// 部门、岗位与数据范围配置页面：权限码必须与菜单种子使用的页面码一致，
+	// 否则 ApplyMenuSeed 会因「未在 Wire 注册」而拒绝安装。
+	modules = append(modules,
+		sysmodel.MenuRegistration{
+			Component: "/business/system-dept/index", Title: "部门管理",
+			Permissions: map[string]string{
+				sysmodel.PermissionDeptQuery: "查询部门管理", sysmodel.PermissionDeptCreate: "新增部门管理",
+				sysmodel.PermissionDeptUpdate: "编辑部门管理", sysmodel.PermissionDeptDelete: "删除部门管理",
+			},
+		},
+		sysmodel.MenuRegistration{
+			Component: "/business/system-post/index", Title: "岗位管理",
+			Permissions: map[string]string{
+				sysmodel.PermissionPostQuery: "查询岗位管理", sysmodel.PermissionPostCreate: "新增岗位管理",
+				sysmodel.PermissionPostUpdate: "编辑岗位管理", sysmodel.PermissionPostDelete: "删除岗位管理",
+			},
+		},
+		sysmodel.MenuRegistration{
+			Component: "/business/system-datascope/index", Title: "数据范围配置",
+			Permissions: map[string]string{
+				sysmodel.PermissionDataScopeQuery: "查询数据范围", sysmodel.PermissionDataScopeCreate: "新增数据范围",
+				sysmodel.PermissionDataScopeUpdate: "编辑数据范围", sysmodel.PermissionDataScopeDelete: "重置数据范围",
+			},
+		},
+	)
+	modules = append(modules, sysmodel.ExtraMenuRegistrations()...)
+	return sysmodel.NewMenuCatalog(modules...)
 }
 
 // provideDb 建立连接，并按两区表清单执行自动迁移；迁移清单只出现在装配层。
@@ -66,9 +123,17 @@ func provideDb(conf *viper.Viper, logger *log.Logger) (*gorm.DB, func(), error) 
 		return nil, nil, err
 	}
 	if err := platformdatabase.Migrate(ctx, db,
+		// 账号、会话与 IAM 骨架。
 		&sysmodel.Session{}, &sysmodel.SystemUser{}, &sysmodel.SystemRole{}, &sysmodel.SystemMenu{},
 		&sysmodel.AccountRole{}, &sysmodel.RoleMenu{}, &sysmodel.IAMMigration{},
-		&bizmodel.Category{},
+		// 部门、岗位、数据范围。
+		&sysmodel.SystemDept{}, &sysmodel.SystemPost{}, &sysmodel.AccountPost{},
+		&sysmodel.RoleDept{}, &sysmodel.DataScopeConfig{},
+		// 字典、参数、日志审计与文件。
+		&sysmodel.DictType{}, &sysmodel.DictItem{}, &sysmodel.SystemConfig{},
+		&sysmodel.AuditLog{}, &sysmodel.SystemFile{},
+		// 业务模块。
+		&bizmodel.Category{}, &bizmodel.LeaveRequest{},
 	); err != nil {
 		cleanup()
 		return nil, nil, fmt.Errorf("初始化数据表失败：%w", err)

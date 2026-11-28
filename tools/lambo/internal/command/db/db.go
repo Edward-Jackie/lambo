@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/Edward-Jackie/lambo/tools/lambo/internal/pkg/helper"
@@ -40,7 +41,126 @@ func init() {
 	CmdSeed.Flags().StringVar(&dsnFlag, "dsn", "", "PostgreSQL DSN；默认读 LAMBO_POSTGRES_DSN 或 backend/config/local.yml")
 	CmdSeed.Flags().BoolVar(&dryRun, "dry-run", false, "只输出 SQL，不连接数据库")
 	CmdSeed.Flags().BoolVar(&confirmNew, "new", false, "确认旧库从未安装该模块")
+	CmdInit.Flags().StringVar(&initRootPath, "root", "", "Lambo 项目根目录；默认向上查找")
+	CmdInit.Flags().StringVar(&initDSN, "dsn", "", "PostgreSQL DSN；默认读 LAMBO_POSTGRES_DSN 或 backend/config/local.yml")
 	CmdDB.AddCommand(CmdSeed)
+	CmdDB.AddCommand(CmdInit)
+}
+
+// initRootPath / initDSN 与 seed 共用同一取值策略，但独立绑定避免两套 FlagSet 互相覆盖。
+var initRootPath, initDSN string
+
+var CmdInit = &cobra.Command{
+	Use:   "init",
+	Short: "按顺序安装全部初始化种子（部门岗位、字典、模块菜单）",
+	Long: "在版本化迁移与服务首次启动（bootstrap 账号与 IAM 骨架）之后执行：\n" +
+		"1) 部门/岗位/数据范围页面；2) 系统字典；3) 契约生成的字典数据；4) 各模块 v3 菜单。\n" +
+		"全部脚本幂等，可重复执行。",
+	Example: "lambo db init",
+	Args:    cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		return runInit(cmd)
+	},
+}
+
+// collectSeedPlan 返回一次完整初始化要执行的脚本顺序：
+// 先纯 SQL 种子（部门岗位、系统字典、契约字典），再按模块名排序的 v3 菜单种子。
+// 抽成纯函数便于单测锁住顺序，避免以后新增种子时又漏装。
+func collectSeedPlan(root string) (sqlSeeds []string, menus []string) {
+	sqlSeeds = []string{
+		filepath.Join("backend", "internal", "system", "repository", "seed", "dept_post.sql"),
+		filepath.Join("backend", "internal", "system", "repository", "seed", "dict_seed.sql"),
+	}
+	for _, domain := range []string{"business", "system"} {
+		dir := filepath.Join(root, "backend", "internal", domain, "seed")
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_dict.sql") {
+				continue
+			}
+			sqlSeeds = append(sqlSeeds, filepath.Join("backend", "internal", domain, "seed", entry.Name()))
+		}
+	}
+	for _, domain := range []string{"business", "system"} {
+		dir := filepath.Join(root, "backend", "internal", domain, "seed")
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".sql") || strings.HasSuffix(name, "_dict.sql") {
+				continue
+			}
+			menus = append(menus, strings.TrimSuffix(name, ".sql"))
+		}
+	}
+	sort.Strings(menus)
+	return sqlSeeds, menus
+}
+
+// runInit 把「哪些种子需要手工执行」这条隐含知识固化成命令，
+// 避免只跑 lambo db seed 得到「菜单有、部门岗位页与字典为空」的半初始化状态。
+func runInit(cmd *cobra.Command) error {
+	root, err := helper.FindLamboRoot(initRootPath)
+	if err != nil {
+		return err
+	}
+	dsn, err := resolveDSNFor(root, initDSN)
+	if err != nil {
+		return err
+	}
+	out := cmd.OutOrStdout()
+	sqlSeeds, menus := collectSeedPlan(root)
+	for _, rel := range sqlSeeds {
+		path := filepath.Join(root, rel)
+		if _, err := os.Stat(path); err != nil {
+			fmt.Fprintf(out, "跳过（不存在）：%s\n", rel)
+			continue
+		}
+		fmt.Fprintf(out, "→ 执行种子 %s\n", rel)
+		if err := execSeedFile(cmd, root, dsn, path); err != nil {
+			return err
+		}
+	}
+	for _, name := range menus {
+		fmt.Fprintf(out, "→ 安装菜单 %s\n", name)
+		if err := runSeedWith(cmd, root, dsn, name); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(out, "初始化种子已全部执行。若菜单未显示，请重新登录刷新权限。")
+	return nil
+}
+
+// execSeedFile 通过后端 exec-sql 子命令执行单个纯 SQL 种子，复用后端的连接与配置。
+func execSeedFile(cmd *cobra.Command, root, dsn, path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("读取 %s：%w", path, err)
+	}
+	runner := exec.CommandContext(cmd.Context(), "go", "-C", filepath.Join(root, "backend"), "run", "./cmd/server", "exec-sql")
+	runner.Env = append(os.Environ(), "LAMBO_POSTGRES_DSN="+dsn)
+	runner.Stdin = bytes.NewReader(data)
+	runner.Stdout, runner.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
+	if err := runner.Run(); err != nil {
+		return fmt.Errorf("应用种子 %s：%w", filepath.Base(path), err)
+	}
+	return nil
+}
+
+// runSeedWith 复用 runSeed 的安装逻辑，但使用 init 自己解析出的 DSN。
+func runSeedWith(cmd *cobra.Command, root, dsn, name string) error {
+	previous := dsnFlag
+	dsnFlag = dsn
+	defer func() { dsnFlag = previous }()
+	previousRoot := rootPath
+	rootPath = root
+	defer func() { rootPath = previousRoot }()
+	return runSeed(cmd, name)
 }
 
 func runSeed(cmd *cobra.Command, name string) error {
@@ -107,8 +227,13 @@ func locateSeed(root, name string) (string, error) {
 
 // resolveDSN 依次取 --dsn、环境变量与开发配置，与后端一致。
 func resolveDSN(root string) (string, error) {
-	if dsnFlag != "" {
-		return dsnFlag, nil
+	return resolveDSNFor(root, dsnFlag)
+}
+
+// resolveDSNFor 是带显式 DSN 的版本，供 db init 与 db seed 共用同一套回退顺序。
+func resolveDSNFor(root, explicit string) (string, error) {
+	if explicit != "" {
+		return explicit, nil
 	}
 	if dsn := os.Getenv("LAMBO_POSTGRES_DSN"); dsn != "" {
 		return dsn, nil

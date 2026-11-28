@@ -25,6 +25,40 @@ type AuthService struct {
 	dummyHash  []byte
 }
 
+// bootstrapTimeout 覆盖首次启动的账号初始化与 IAM 种子。云数据库代理或弱网
+// 环境下，单次往返偶发 18 秒以上的挂起；10 秒会让整段初始化在第一次抖动时
+// 直接放弃，导致账号建好但角色/菜单/授权全部缺失。这里留出链路自恢复窗口。
+const bootstrapTimeout = 45 * time.Second
+
+// transientDBError 只对连接/超时类抖动重试，避免把 SQL 语义错误也盲目重试。
+func transientDBError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	for _, fragment := range []string{"unexpected eof", " eof", "timeout", "deadline exceeded", "connection reset", "connection refused", "broken pipe"} {
+		if strings.Contains(message, fragment) {
+			return true
+		}
+	}
+	return false
+}
+
+// retryDBInit 对幂等的初始化步骤做有限重试；InitializeIAM / UpgradeIAM 都带
+// 事务与已初始化标记，失败回滚后重跑不会重复写入。
+func retryDBInit(name string, attemptLimit int, fn func(context.Context) error) error {
+	var lastErr error
+	for attempt := 1; attempt <= attemptLimit; attempt++ {
+		initCtx, cancel := context.WithTimeout(context.Background(), bootstrapTimeout)
+		lastErr = fn(initCtx)
+		cancel()
+		if lastErr == nil || !transientDBError(lastErr) {
+			return lastErr
+		}
+	}
+	return fmt.Errorf("%s 在 %d 次尝试后仍失败：%w", name, attemptLimit, lastErr)
+}
+
 func NewAuthService(repo *repository.AuthRepository, conf *viper.Viper) (*AuthService, error) {
 	dummy, err := bcrypt.GenerateFromPassword([]byte("仅用于等时比较的无效账号"), bcrypt.DefaultCost)
 	if err != nil {
@@ -32,7 +66,7 @@ func NewAuthService(repo *repository.AuthRepository, conf *viper.Viper) (*AuthSe
 	}
 	svc := &AuthService{repository: repo, dummyHash: dummy}
 	if conf.GetBool("bootstrap.enabled") {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), bootstrapTimeout)
 		defer cancel()
 		for _, seed := range []struct{ key, role, name string }{{"admin", model.RoleAdmin, "管理员"}, {"reader", model.RoleReader, "只读用户"}} {
 			username := strings.TrimSpace(conf.GetString("bootstrap." + seed.key + "_username"))
@@ -60,14 +94,12 @@ func NewAuthService(repo *repository.AuthRepository, conf *viper.Viper) (*AuthSe
 			}
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	if conf.GetBool("data.auto_migrate") || conf.GetBool("bootstrap.enabled") {
-		if err := repo.InitializeIAM(ctx); err != nil {
+		if err := retryDBInit("初始化 IAM", 3, repo.InitializeIAM); err != nil {
 			return nil, err
 		}
 	}
-	if err := repo.UpgradeIAM(ctx); err != nil {
+	if err := retryDBInit("升级 IAM 序列", 3, repo.UpgradeIAM); err != nil {
 		return nil, err
 	}
 	return svc, nil

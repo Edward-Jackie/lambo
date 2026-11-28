@@ -47,6 +47,7 @@ func seedMenu(args []string) error {
 	}
 	conf := viper.New()
 	conf.Set("data.postgres.dsn", os.Getenv("LAMBO_POSTGRES_DSN"))
+	conf.Set("data.postgres.disable_idle_reuse", os.Getenv("LAMBO_POSTGRES_DISABLE_IDLE_REUSE") == "true")
 	logger := &log.Logger{Logger: zap.NewNop()}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
