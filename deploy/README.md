@@ -73,8 +73,91 @@ docker compose -f deploy/compose.yaml down
 
 日志同时保留容器日志轮转和后端文件轮转。Compose 不包含数据库、Redis 或备份服务；PostgreSQL 通过私有 DSN 连接外部实例。生产迁移、备份及恢复流程仍需另行落实。
 
+## 配置校验与开发配置示例
+
+`config.Validate`（`backend/pkg/config`）校验以下真实键，缺失或非法时返回带具体键名的错误：
+
+| 键 | 要求 |
+| --- | --- |
+| `http.port` | 必填，1—65535；容器内固定 8000 |
+| `data.postgres.dsn` | 必填；公开配置留空，由 `LAMBO_POSTGRES_DSN` 或私有配置注入 |
+| `log.log_level` | 必填，`debug` / `info` / `warn` / `error` |
+| `log.encoding` | 必填，`console` / `json` |
+| `bootstrap.*` | 仅 `bootstrap.enabled=true` 时，`admin_username`、`admin_password`、`reader_username`、`reader_password` 四项必填 |
+
+本项目数据库连接以单个 DSN 提供，没有 `host` / `port` / `user` / `dbname` 这类独立键。本地开发示例（保存为已忽略的 `deploy/backend.local.yml`，不含任何真实凭据）：
+
+```yaml
+env: local
+http:
+  port: 8000
+data:
+  postgres:
+    dsn: ""            # 占位：用环境变量 LAMBO_POSTGRES_DSN 注入，切勿写入文件
+  auto_migrate: false  # 改用版本化迁移，避免启动时隐式改表
+bootstrap:
+  enabled: false
+  admin_username: admin
+  admin_password: ""   # 占位
+  reader_username: reader
+  reader_password: ""  # 占位
+log:
+  log_level: debug
+  encoding: console
+  log_file_name: ./storage/logs/server.log
+  max_backups: 30
+  max_age: 7
+  max_size: 1024
+  compress: true
+```
+
+`dsn` 与四个 `*_password` 都是占位，必须由私有配置或环境变量提供；公开配置 `backend/config/*.yml` 与 `deploy/backend.yml` 不包含任何真实凭据。
+
+## 版本化迁移、备份与恢复
+
+迁移文件位于 `backend/migrations/`，命名 `<版本号>_<名称>.up.sql` / `.down.sql`。`migrate` 子命令按版本号升序执行 `.up.sql`，用 `schema_migrations(version, applied_at)` 记录已应用版本，已应用的版本自动跳过（幂等）；数据库中出现目录里没有的版本，或跳过中间版本，都会报错并停止。实现未引入第三方迁移库。
+
+### 生产迁移步骤
+
+1. 选择业务低峰或停写窗口，先完成备份（见下）。
+2. 由运维在受管环境执行，命令从 `backend/` 目录运行：
+
+   ```bash
+   export APP_CONF=/path/to/private.yml
+   export LAMBO_POSTGRES_DSN='postgres://...'
+   go run ./cmd/server migrate                    # 默认读取 ./migrations
+   go run ./cmd/server migrate -dir ./migrations # 也可显式指定目录
+   ```
+
+   生产建议使用编译后的二进制而非 `go run`，并确保 `migrations/` 目录随镜像或发布包分发。命令会先执行 `config.Validate`，再复用与 HTTP 服务相同的数据库连接逻辑。
+3. 核对输出的版本文件列表，确认 `schema_migrations` 新增了对应版本。
+4. 启动服务并验证 `/healthz`（进程存活）与 `/readyz`（数据库连接池实时 Ping，不可用时返回 503）。装配层已通过 `NewEngineWithChecks(httpserver.PingFromDB(sqlDB))` 注入真实就绪检查，其中 `sqlDB` 由 `gorm.DB.DB()` 取得；所有响应带 `X-Request-ID`，启动前会执行 `config.Validate` 校验必填配置。
+5. 后续变更一律新建更高版本号的文件，禁止改写已执行过的 `.up.sql`。
+
+### 备份与恢复
+
+```bash
+# 自定义格式备份，便于校验与选择性恢复
+pg_dump --format=custom --no-owner --file=lambo_$(date +%F_%H%M).dump "$LAMBO_POSTGRES_DSN"
+
+# 恢复到同一目标库；--clean --if-exists 会先删除同名对象
+pg_restore --clean --if-exists --no-owner --dbname="$LAMBO_POSTGRES_DSN" lambo_2026-01-01_1200.dump
+```
+
+`pg_dump` / `pg_restore` 需要与目标库大版本兼容的客户端工具；连接信息可通过 `DATABASE_URL` 或 `PG*` 环境变量提供，密码不要写进命令行历史。恢复前确认目标库对象可以被丢弃，建议先恢复到空库演练。
+
+### 回滚注意事项
+
+- `.down.sql` 不会由 `migrate` 自动执行，必须人工审核后在维护窗口执行；`000001_init.down.sql` 会按逆序 `DROP TABLE`，将丢失全部业务数据。
+- 回滚前必须完成一次可验证的 `pg_dump` 备份，并确认备份文件能被 `pg_restore --list` 读取。
+- 不要手工删除 `schema_migrations` 中的版本行来「重跑」迁移：执行器会把缺失的中间版本识别为乱序并拒绝执行。
+- 若回滚后已有新版本数据，优先编写更高版本号的补偿迁移，而不是直接回滚基线。
+- 建议在预发库完整演练「备份 → 迁移 → 回滚 → 恢复」后再上生产。
+
+**本机未执行真实数据库验证**：当前机器没有 PostgreSQL、Docker 与 `psql`，`migrate` 命令、`.up.sql` DDL、`pg_dump` / `pg_restore` 流程都只做了代码与文档层面的检查，未在数据库上实际执行；`MigrationRunner` 的单测只覆盖版本收集、计划生成与 SQL 拆分等纯函数。
+
 ## 验证边界
 
-本轮已验证 Compose 配置解析、后端健康接口、Linux amd64/arm64 编译、前端同等构建流程及产物 API 配置。当前机器 Docker 引擎未运行，尚未完成镜像构建、Nginx 容器语法检查和实际容器网络验证；需要在 Docker 可用的环境执行上述 `build` 与健康检查。
+本轮已验证 Compose 配置解析、后端健康接口、Linux amd64/arm64 编译、前端同等构建流程及产物 API 配置。当前机器 Docker 引擎未运行，尚未完成镜像构建、Nginx 容器语法检查和实际容器网络验证；需要在 Docker 可用的环境执行上述 `build` 与健康检查。版本化迁移、备份与恢复同样因本机缺少 PostgreSQL 而未做数据库验证，详见上一节。
 
 配置语义参考：[构建上下文与专用忽略文件](https://docs.docker.com/build/concepts/context/)、[Compose 健康依赖](https://docs.docker.com/compose/how-tos/startup-order)、[Nginx 代理路径规则](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass)。

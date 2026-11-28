@@ -2,47 +2,77 @@ package http
 
 import (
 	"context"
-	"github.com/gin-gonic/gin"
+	"errors"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
-	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
-func Run(r *gin.Engine, addr string) {
+// shutdownTimeout 是收到退出信号后留给在途请求的最长时间。
+const shutdownTimeout = 8 * time.Second
 
-	srv := &http.Server{
-		Addr:    addr,
-		Handler: r,
+// Run 保持原有签名与调用方式：启动 HTTP 服务，在 SIGINT/SIGTERM 或服务异常时优雅退出。
+// 错误只在内部记录，不改变 void 返回值，避免影响 cmd/server/main.go。
+func Run(app *gin.Engine, addr string) {
+	if err := RunWithGracefulShutdown(context.Background(), app, addr); err != nil {
+		log.Printf("HTTP 服务退出：%v", err)
 	}
+}
 
-	// Initializing the server in a goroutine so that
-	// it won't block the graceful shutdown handling below
+// RunWithGracefulShutdown 启动服务并等待退出信号或 server 自身错误。
+// ctx 可被上层取消，便于测试与编排；返回后 listener 与连接池均已关闭。
+func RunWithGracefulShutdown(ctx context.Context, app *gin.Engine, addr string) error {
+	if app == nil {
+		return fmt.Errorf("HTTP 引擎为空")
+	}
+	srv := &http.Server{Addr: addr, Handler: app}
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("监听 %s 失败：%w", addr, err)
+	}
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	log.Printf("HTTP 服务已启动：%s", addr)
+	if err := serveAndWait(ctx, srv, listener); err != nil {
+		return err
+	}
+	log.Printf("HTTP 服务已退出：%s", addr)
+	return nil
+}
+
+// serveAndWait 在 listener 上服务请求，直到 ctx 被取消或 server 主动退出。
+// 收到取消后先执行 Shutdown，再等待 Serve 返回，保证在途请求被处理完才结束。
+func serveAndWait(ctx context.Context, srv *http.Server, listener net.Listener) error {
+	errCh := make(chan error, 1)
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("listen: %s\n", err)
+		err := srv.Serve(listener)
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
 		}
+		errCh <- err
 	}()
-
-	// Wait for interrupt signal to gracefully shutdown the server with
-	// a timeout of 5 seconds.
-	quit := make(chan os.Signal, 1)
-	// kill (no param) default send syscall.SIGTERM
-	// kill -2 is syscall.SIGINT
-	// kill -9 is syscall.SIGKILL but can't be catch, so don't need add it
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-	log.Println("Shutting down server...")
-
-	// The context is used to inform the server it has 5 seconds to finish
-	// the request it is currently handling
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatal("Server forced to shutdown: ", err)
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		if err := shutdownServer(srv, shutdownTimeout); err != nil {
+			_ = srv.Close()
+			<-errCh
+			return fmt.Errorf("优雅退出失败：%w", err)
+		}
+		return <-errCh
 	}
+}
 
-	log.Println("Server exiting")
+// shutdownServer 在 timeout 内关闭 server；超时返回错误，由调用方决定是否强制关闭。
+func shutdownServer(srv *http.Server, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return srv.Shutdown(ctx)
 }

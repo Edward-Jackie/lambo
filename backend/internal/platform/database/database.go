@@ -34,7 +34,16 @@ func NewDb(conf *viper.Viper, logger *log.Logger) (*gorm.DB, func(), error) {
 	}
 	cleanup := func() { _ = pool.Close() }
 	pool.SetMaxOpenConns(10)
-	pool.SetMaxIdleConns(5)
+	// 连接池默认保留 5 个空闲连接复用。部分云数据库代理 / 网关会在连接归还到
+	// 池后静默丢弃会话，客户端复用该连接时表现为 18 秒左右超时并 unexpected EOF。
+	// 遇到这种环境时设置 data.postgres.disable_idle_reuse=true（或环境变量
+	// LAMBO_POSTGRES_DISABLE_IDLE_REUSE=true）：每次操作使用新连接，避免复用陈旧会话。
+	if conf.GetBool("data.postgres.disable_idle_reuse") {
+		pool.SetMaxIdleConns(0)
+		logger.Info("已禁用 PostgreSQL 空闲连接复用", zap.Bool("disableIdleReuse", true))
+	} else {
+		pool.SetMaxIdleConns(5)
+	}
 	pool.SetConnMaxLifetime(30 * time.Minute)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
