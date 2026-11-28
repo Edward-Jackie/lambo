@@ -32,6 +32,63 @@
 
 重跑保留已安装模块的菜单与授权，包含已删除的初始系统菜单和分类菜单。路径或权限冲突会返回错误，修正冲突后可重试。旧库缺少足够安装历史时，核对模块从未安装后才使用 `--new`。已识别的安装记录仍优先，`--new` 不会覆盖它。
 
+## 部门、岗位与数据范围
+
+### 模型与表
+
+`system_dept` 是部门树（`parent_id`、`ancestors`、`sort`、`enabled`、`leader`），`system_post` 是岗位（`code` 全局唯一、`name`、`sort`、`enabled`）。`lambo_accounts.dept_id` 记录账号归属部门，`system_account_posts` 是账号与岗位的多对多关联，`system_role_depts` 是角色自定义数据范围的部门关联。`system_role.data_scope` 保存角色的数据范围档位，缺省 `self`。
+
+`ancestors` 由后端按父链自动维护，不接受前端写入：根部门为 `"0"`，子部门为 `<父ancestors>,<父ID>`（如 `"0,1,3"`）。改父后统一重算整棵树的路径。部门名同级唯一（应用层校验 + 复合唯一索引），删除前检查子部门、成员与角色范围引用，父子校验拒绝指向自身或后代的循环。
+
+### 数据范围枚举
+
+`model.DataScope` 是具名枚举，中文名称与说明由 `dataScopeMeta` 单一真源提供，稳定存储值不随中文文案变化：
+
+| 值 | 中文名称 | 说明 | 宽松度 |
+| --- | --- | --- | --- |
+| `all` | 全部数据 | 不做任何范围过滤 | 5 |
+| `custom` | 自定义 | 仅 `system_role_depts` 为角色配置的部门 | 4 |
+| `dept_and_child` | 本部门及以下 | 账号归属部门及其所有子孙部门 | 3 |
+| `dept` | 本部门 | 仅账号归属部门 | 2 |
+| `self` | 仅本人 | 仅自己负责或创建的数据 | 1 |
+
+多角色按「最宽松优先」合并：`All > Custom > DeptAndChild > Dept > Self`。`MergeDataScopes` 取宽松度最大的档位，空集合返回 `self`（默认拒绝）；**未知值返回带来源下标与具体取值的错误，绝不静默降级**。`ParseDataScope` 只把空字符串（历史未配置列）明确映射为 `self`，其它未登记值报错。
+
+`loadAccess` 在每次鉴权时读取启用角色的 `data_scope`、账号归属部门及其 `ancestors`、自定义部门列表，把合并结果写入 `Account` 的内存字段。因为会话账号每请求重新加载，数据范围变更无需额外缓存失效，写配置时仍撤销相关会话以刷新前端。
+
+### 后端过滤
+
+`repository.ApplyDataScope` 是统一的 repository 层过滤入口：
+
+```go
+db := r.db.WithContext(ctx).Model(&bizmodel.Category{})
+db, err := repository.ApplyDataScope(ctx, db, "dept_id", "owner_id")
+if err != nil {
+    return nil, err
+}
+```
+
+- `deptColumn` / `ownerColumn` 是业务表的部门列与负责人列，可带表别名；列名经白名单校验，所有外部值以 `?` 参数绑定，杜绝 SQL 注入。
+- 各档条件：全部 = 不附加条件；自定义 = 部门 ID `IN`（未配置部门时恒假）；本部门 = `dept_id = 账号部门`；本部门及以下 = 部门 ID 落在 `SELECT id FROM system_dept WHERE id = ? OR (ancestors || ',') LIKE ?` 子查询内，前缀形如 `"0,1,3,%"` 避免把 3 误匹配成 30；仅本人 = `owner_column = actorID`。
+- 范围快照由鉴权后的 `scopeRequire` 闭包用 `model.WithDataScope` 注入请求 context，repository 只信任它，**不接受前端参数**。`ctx` 中拿不到范围时默认拒绝（仅本人），`actorID` 为 0 时退化为恒假条件，绝不因范围缺失而放行全部数据。
+- 业务列表应同时叠加数据范围过滤与自身查询条件；仅靠前端隐藏菜单或按钮不构成后端约束。
+
+### 接口与权限码
+
+部门 `/api/system/depts`（含 `/api/system/dept-tree` 树查询）、岗位 `/api/system/posts`、数据范围配置 `/api/system/datascopes`（含 `/api/system/datascope-options` 与 `/api/system/datascope-current`）。权限码为 `system:dept:*`、`system:post:*`、`system:datascope:*`（`query` / `create` / `update` / `delete`），已登记到 `PermissionCatalog` 与 `PageComponents`，授权关系仍来自数据库。
+
+新权限码刻意**不**加入 `ManagementCodes`：既有管理员种子不含这些码，若纳入「最后一个有效管理员」判定会使 `ensureManager` 误判并阻塞全部写操作。数据范围配置复用 `roleScope` 做越权保护，且写操作统一走 `iamWrite` 事务。
+
+角色数据范围只通过 `system:datascope:*` 接口配置；普通角色编辑（`system:role:update`）不写入 `data_scope`，避免绕过独立权限提升范围。
+
+### 迁移与种子
+
+迁移清单需新增 `SystemDept`、`SystemPost`、`AccountPost`、`RoleDept`；`lambo_accounts.dept_id` 与 `system_role.data_scope` 由 `SystemUser` / `SystemRole` 的列定义随自动迁移补齐（均带默认值）。`seed/dept_post.sql` 是独立的可选种子，用 `dept-post-v1` 标记保证幂等：创建三个管理页面与按钮、授权给管理员、把管理员默认范围提升为 `all`。它不由 `InitializeIAM` 自动执行，不会覆盖人工调整；**完整初始化请用 `lambo db init`**，它会按序执行本脚本、系统字典与契约字典，再装全部模块菜单（已在真实 PostgreSQL 16 验证）。
+
+### 账号字段接线
+
+`SystemUserPayload` 支持 `deptId` / `postIds`，`SystemUserQuery` 支持按 `deptId` 筛选（含本部门及以下的 `ancestors` 前缀匹配）。`repository/system_user.go` 负责写入 `dept_id` 与岗位关联、删除时清理关联、`enrichUsers` 补充部门与岗位回显字段；`dept_id` / `postIds` 缺省时保持原关联，避免旧客户端编辑时误清空归属。接入账号 CRUD 的前端时，需在其严格 JSON 白名单与 service 构造中放行这两个字段；列表与详情的回显字段为 `deptName`、`postNames`、`postIds`。
+
 ## 验收
 
-页面创建菜单、角色、用户，分配多个角色并登录核对菜单/按钮；新增与修改授权后重新登录验证生效；直接调用未授权接口返回 403。覆盖密码重置、停用、撤权、删除约束、最后一个管理员保护和多角色合并，完成构建、类型检查与真实 PostgreSQL 联调。部门、岗位、数据范围及生产部署不在本轮范围。
+页面创建菜单、角色、用户，分配多个角色并登录核对菜单/按钮；新增与修改授权后重新登录验证生效；直接调用未授权接口返回 403。覆盖密码重置、停用、撤权、删除约束、最后一个管理员保护和多角色合并，完成构建、类型检查与真实 PostgreSQL 联调。本轮补齐部门树、岗位维护、成员归属与 RuoYi 风格数据范围；跨部门数据范围的端到端联调与生产部署仍待后续验收。

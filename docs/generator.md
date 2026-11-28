@@ -92,7 +92,7 @@ if err := categoryHandler.RegisterRoutes(router, authorize); err != nil {
 
 前端 `web-ele` 当前已关闭 Mock，登录、账号信息、权限码、菜单和分类均使用真实后端。开发环境 API baseURL 为 `/`，Vite 将 `/api` 原样代理到 `http://127.0.0.1:8000`；反向代理也需保留该路径。字段定义中的 `api` 是完整路径，请求为 `/api/categories`，不要重复添加 `/api` 或移除后端所需的前缀。需要直接连接其他后端时，可在 `.env.development.local` 设置 `VITE_GLOB_API_URL` 为对应 origin。
 
-新模块需要显式加入迁移、Wire 和受会话保护的路由组。在 Wire 的 `provideMenuCatalog` 中加入该模块生成的 `<模块>MenuRegistration()`，再使用同一版本的后端源码运行菜单种子。当前用户、角色、目录/页面/按钮授权通过数据库配置，管理模块使用生成基线扩展，见 [IAM 契约](iam.md)。按部门的数据范围、计算字段和状态流转仍需接入具体业务规则。
+新模块需要显式加入迁移、Wire 和受会话保护的路由组。在 Wire 的 `provideMenuCatalog` 中加入该模块生成的 `<模块>MenuRegistration()`，再使用同一版本的后端源码运行菜单种子。当前用户、角色、目录/页面/按钮授权通过数据库配置，管理模块使用生成基线扩展，见 [IAM 契约](iam.md)。按部门的数据范围、字段修改策略与状态流转已由 [契约与草图链路](blueprints/README.md) 和流程示例落地；`lambo create` 仍是字段级起始代码生成器，完整 Domain 契约请用 `lambo blueprint`。
 
 生成器行为验证使用隔离 SQLite 项目；主服务集成另外使用 独立 PostgreSQL 测试库完成真实登录、动态菜单、权限拒绝、浏览器页面增删改查及重启持久化验证。这不代表生产迁移与部署已完成。
 

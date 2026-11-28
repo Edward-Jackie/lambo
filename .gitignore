@@ -15,6 +15,10 @@ coverage/
 backend/bin/
 backend/storage/
 
+# 本地开发文件上传（缺省 file.storage_dir = data/uploads，随进程工作目录落盘）
+data/uploads/
+backend/data/uploads/
+
 # 设备与编辑器状态
 .DS_Store
 .idea/
