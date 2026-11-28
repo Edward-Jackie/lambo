@@ -4,10 +4,18 @@ import (
 	"context"
 	"crypto/md5"
 	"fmt"
+	"sort"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"gorm.io/gorm"
 )
+
+// seedButton 把权限码与中文按钮名一起交给菜单创建逻辑，
+// 让流程动作等非标准按钮也能随种子入库并授予管理员。
+type seedButton struct {
+	Code  string
+	Label string
+}
 
 const (
 	iamBootstrapKey  = "rbac-v1"
@@ -38,7 +46,56 @@ func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition,
 	key := "menu-seed-v3:" + hash
 	path := "/business/" + spec.Name
 	component := path + "/index"
-	codes := []string{spec.Permission + ":query", spec.Permission + ":create", spec.Permission + ":update", spec.Permission + ":delete"}
+	// 页面权限固定为 <permission>:query；其余按钮权限（含流程动作、文件上传/下载
+	// 等非标准权限码）全部从模块注册目录读取，不硬编码成 query/create/update/delete。
+	pageCode := spec.Permission + ":query"
+	registration, registered := r.menuCatalog.Registrations[component]
+	allCodes := []string{pageCode}
+	buttons := make([]seedButton, 0)
+	if registered {
+		if _, ok := registration.Permissions[pageCode]; !ok {
+			return "", iamInvalid("菜单页面权限与已注册模块不一致")
+		}
+		standardLabels := map[string]string{
+			spec.Permission + ":create": "新增",
+			spec.Permission + ":update": "编辑",
+			spec.Permission + ":delete": "删除",
+		}
+		for code, label := range registration.Permissions {
+			if code == pageCode {
+				continue
+			}
+			if name, ok := standardLabels[code]; ok {
+				label = name
+			}
+			if label == "" {
+				label = code
+			}
+			buttons = append(buttons, seedButton{Code: code, Label: label})
+		}
+		priority := func(code string) int {
+			switch code {
+			case spec.Permission + ":create":
+				return 0
+			case spec.Permission + ":update":
+				return 1
+			case spec.Permission + ":delete":
+				return 2
+			default:
+				return 3
+			}
+		}
+		sort.SliceStable(buttons, func(i, j int) bool {
+			pi, pj := priority(buttons[i].Code), priority(buttons[j].Code)
+			if pi != pj {
+				return pi < pj
+			}
+			return buttons[i].Code < buttons[j].Code
+		})
+		for _, button := range buttons {
+			allCodes = append(allCodes, button.Code)
+		}
+	}
 	status := "菜单已安装，保留现有菜单及授权"
 	err := r.withIAMLock(ctx, func(tx *gorm.DB) error {
 		initialized, err := iamMarked(tx, iamBootstrapKey)
@@ -61,12 +118,12 @@ func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition,
 			return err
 		}
 		for _, menu := range menus {
-			if menu.Kind == model.MenuPage && textValue(menu.Component) == component && textValue(menu.Permission) == codes[0] {
+			if menu.Kind == model.MenuPage && textValue(menu.Component) == component && textValue(menu.Permission) == pageCode {
 				return tx.Create(&model.IAMMigration{Key: key}).Error
 			}
 		}
 		for _, menu := range menus {
-			if textValue(menu.Path) == path || textValue(menu.RouteName) == spec.RouteName || textValue(menu.Component) == component || containsCode(codes, textValue(menu.Permission)) {
+			if textValue(menu.Path) == path || textValue(menu.RouteName) == spec.RouteName || textValue(menu.Component) == component || containsCode(allCodes, textValue(menu.Permission)) {
 				return iamConflict(fmt.Sprintf("菜单种子与现有菜单 ID %d 冲突", menu.ID))
 			}
 		}
@@ -81,16 +138,10 @@ func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition,
 		if !confirmNew && (oldMarker || !fresh) {
 			return iamConflict("无法确认旧库中该模块从未安装，已保留现有授权状态。确认是首次安装后使用 --new")
 		}
-		registration, registered := r.menuCatalog.Registrations[component]
 		if !registered {
 			return iamInvalid("请先在 Wire 注册该模块的菜单组件与权限")
 		}
-		for _, code := range codes {
-			if _, registered := registration.Permissions[code]; !registered {
-				return iamInvalid("菜单权限与已注册模块不一致")
-			}
-		}
-		if len(menus)+len(codes) > maxIAMMenus {
+		if len(menus)+1+len(buttons) > maxIAMMenus {
 			return iamConflict(fmt.Sprintf("安装后菜单将超过 %d 项上限", maxIAMMenus))
 		}
 		var admin model.SystemRole
@@ -103,9 +154,9 @@ func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition,
 		icon := "lucide:folder"
 		page := model.SystemMenu{
 			Name: spec.Title, Kind: model.MenuPage, Enabled: true,
-			RouteName: &spec.RouteName, Path: &path, Component: &component, Permission: &codes[0], Icon: &icon,
+			RouteName: &spec.RouteName, Path: &path, Component: &component, Permission: &pageCode, Icon: &icon,
 		}
-		if err := r.createSeedMenus(tx, &page, codes[1:], admin.ID); err != nil {
+		if err := r.createSeedMenus(tx, &page, buttons, admin.ID); err != nil {
 			return err
 		}
 		if err := ensureManager(tx); err != nil {
@@ -142,7 +193,7 @@ func containsCode(codes []string, value string) bool {
 	return false
 }
 
-func (r *Repository) createSeedMenus(tx *gorm.DB, page *model.SystemMenu, buttonCodes []string, adminID uint64) error {
+func (r *Repository) createSeedMenus(tx *gorm.DB, page *model.SystemMenu, buttons []seedButton, adminID uint64) error {
 	insert := func(item *model.SystemMenu) error {
 		if err := r.validateMenu(tx, item); err != nil {
 			return err
@@ -153,8 +204,9 @@ func (r *Repository) createSeedMenus(tx *gorm.DB, page *model.SystemMenu, button
 		return err
 	}
 	grants := []model.RoleMenu{{RoleID: adminID, MenuID: page.ID}}
-	for index, label := range []string{"新增", "编辑", "删除"} {
-		button := model.SystemMenu{Name: label, Kind: model.MenuButton, ParentId: float64(page.ID), Permission: &buttonCodes[index], Enabled: true}
+	for _, item := range buttons {
+		code := item.Code
+		button := model.SystemMenu{Name: item.Label, Kind: model.MenuButton, ParentId: float64(page.ID), Permission: &code, Enabled: true}
 		if err := insert(&button); err != nil {
 			return err
 		}
