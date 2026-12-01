@@ -13,6 +13,11 @@ import (
 //go:embed seed/iam.sql
 var iamSeedSQL string
 
+// IAMInitialized 查询首次授权标记，供无监听初始化判断是否需要创建初始账号。
+func (r *AuthRepository) IAMInitialized(ctx context.Context) (bool, error) {
+	return iamMarked(r.db.WithContext(ctx), iamBootstrapKey)
+}
+
 // InitializeIAM 只初始化一次基础角色与菜单，不在后续启动时恢复人工撤销的权限。
 func (r *AuthRepository) InitializeIAM(ctx context.Context) error {
 	return r.withIAMLock(ctx, func(tx *gorm.DB) error {

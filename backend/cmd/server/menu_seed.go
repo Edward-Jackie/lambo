@@ -12,42 +12,36 @@ import (
 
 	"github.com/Edward-Jackie/lambo/backend/cmd/server/wire"
 	sysrepository "github.com/Edward-Jackie/lambo/backend/internal/system/repository"
+	"github.com/Edward-Jackie/lambo/backend/pkg/config"
 	"github.com/Edward-Jackie/lambo/backend/pkg/log"
-	"github.com/spf13/viper"
 	"go.uber.org/zap"
 )
+
+const maxMenuSeedBytes = 1 << 20
 
 func seedMenu(args []string) error {
 	flags := flag.NewFlagSet("seed-menu", flag.ContinueOnError)
 	confirmNew := flags.Bool("new", false, "确认旧库从未安装该模块")
+	path := flags.String("conf", "", "配置文件路径")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	const maxSeedBytes = 1 << 20
-	data, err := io.ReadAll(io.LimitReader(os.Stdin, maxSeedBytes+1))
+
+	data, err := io.ReadAll(io.LimitReader(os.Stdin, maxMenuSeedBytes+1))
 	if err != nil {
 		return fmt.Errorf("读取菜单种子：%w", err)
 	}
-	if len(data) > maxSeedBytes {
+	if len(data) > maxMenuSeedBytes {
 		return fmt.Errorf("菜单种子超过 1 MiB")
 	}
-	data = bytes.TrimSpace(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf}))
-	header, lines, _ := bytes.Cut(data, []byte("\n"))
-	if string(bytes.TrimSpace(header)) != "-- Lambo 菜单种子 v3" {
-		return fmt.Errorf("需要第三版 Lambo 菜单种子，请更新旧生成文件")
+	spec, err := parseMenuSeed(data)
+	if err != nil {
+		return err
 	}
-	definition, _, _ := bytes.Cut(lines, []byte("\n"))
-	const definitionPrefix = "-- Lambo 菜单定义 "
-	if !bytes.HasPrefix(definition, []byte(definitionPrefix)) {
-		return fmt.Errorf("菜单种子缺少模块定义")
+	conf, err := config.Load(*path)
+	if err != nil {
+		return err
 	}
-	var spec sysrepository.MenuSeedDefinition
-	if err := json.Unmarshal(definition[len(definitionPrefix):], &spec); err != nil {
-		return fmt.Errorf("解析菜单种子定义：%w", err)
-	}
-	conf := viper.New()
-	conf.Set("data.postgres.dsn", os.Getenv("LAMBO_POSTGRES_DSN"))
-	conf.Set("data.postgres.disable_idle_reuse", os.Getenv("LAMBO_POSTGRES_DISABLE_IDLE_REUSE") == "true")
 	logger := &log.Logger{Logger: zap.NewNop()}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -56,4 +50,23 @@ func seedMenu(args []string) error {
 		fmt.Println(status)
 	}
 	return err
+}
+
+func parseMenuSeed(data []byte) (sysrepository.MenuSeedDefinition, error) {
+	var spec sysrepository.MenuSeedDefinition
+	data = bytes.TrimSpace(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf}))
+	header, lines, _ := bytes.Cut(data, []byte("\n"))
+	if string(bytes.TrimSpace(header)) != "-- Lambo 菜单种子 v3" {
+		return spec, fmt.Errorf("需要第三版 Lambo 菜单种子，请更新旧生成文件")
+	}
+	definition, _, _ := bytes.Cut(lines, []byte("\n"))
+	const definitionPrefix = "-- Lambo 菜单定义 "
+	if !bytes.HasPrefix(definition, []byte(definitionPrefix)) {
+		return spec, fmt.Errorf("菜单种子缺少模块定义")
+	}
+
+	if err := json.Unmarshal(definition[len(definitionPrefix):], &spec); err != nil {
+		return spec, fmt.Errorf("解析菜单种子定义：%w", err)
+	}
+	return spec, nil
 }

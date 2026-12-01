@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,8 +14,6 @@ import (
 
 	"gorm.io/gorm"
 )
-
-const schemaMigrationsTable = "schema_migrations"
 
 var migrationFilePattern = regexp.MustCompile(`^(\d+)_([A-Za-z0-9_.-]+)\.up\.sql$`)
 
@@ -99,13 +98,16 @@ func (r *MigrationRunner) Plan(applied map[int64]bool) ([]Migration, error) {
 	if err != nil {
 		return nil, err
 	}
+	return pendingMigrations(all, applied, r.Dir)
+}
+func pendingMigrations(all []Migration, applied map[int64]bool, dir string) ([]Migration, error) {
 	known := make(map[int64]bool, len(all))
 	for _, m := range all {
 		known[m.Version] = true
 	}
 	for version := range applied {
 		if !known[version] {
-			return nil, fmt.Errorf("数据库存在未知迁移版本 %d（目录 %s 中没有对应 .up.sql）", version, r.Dir)
+			return nil, fmt.Errorf("数据库存在未知迁移版本 %d（目录 %s 中没有对应 .up.sql）", version, dir)
 		}
 	}
 	// 已应用版本必须构成「从最小版本起的连续前缀」：
@@ -136,63 +138,76 @@ func (r *MigrationRunner) Run(ctx context.Context, db *gorm.DB) ([]string, error
 	if db == nil {
 		return nil, fmt.Errorf("数据库连接为空")
 	}
-	// 建表与读取版本统一走 database/sql，不混用 GORM 的 Exec/Scan。
-	// 部分托管 PG / 代理环境下，GORM Exec 执行 DDL 后，连接池复用该连接做
-	// 行扫描会 hang 到超时并返回 unexpected EOF；同一原生连接池内连续执行稳定。
-	sqlDB, err := db.DB()
-	if err != nil {
-		return nil, fmt.Errorf("获取数据库连接失败：%w", err)
-	}
-	if _, err := sqlDB.ExecContext(ctx, createSchemaMigrationsSQL); err != nil {
-		return nil, fmt.Errorf("创建 %s 表失败：%w", schemaMigrationsTable, err)
-	}
-	rows, err := sqlDB.QueryContext(ctx, `SELECT "version" FROM "schema_migrations"`)
-	if err != nil {
-		return nil, fmt.Errorf("读取已应用迁移版本失败：%w", err)
-	}
-	defer rows.Close()
-	applied := make(map[int64]bool)
-	for rows.Next() {
-		var version int64
-		if err := rows.Scan(&version); err != nil {
-			return nil, fmt.Errorf("解析已应用迁移版本失败：%w", err)
-		}
-		applied[version] = true
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("读取已应用迁移版本失败：%w", err)
-	}
-	plan, err := r.Plan(applied)
+	all, err := r.Collect()
 	if err != nil {
 		return nil, err
 	}
-	executed := make([]string, 0, len(plan))
-	for _, m := range plan {
-		if err := applyMigration(ctx, db, m); err != nil {
+	pool, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	var executed []string
+	for {
+		file, err := r.applyNext(ctx, pool, all)
+		if err != nil {
 			return executed, err
 		}
-		executed = append(executed, m.File)
+		if file == "" {
+			return executed, nil
+		}
+		executed = append(executed, file)
 	}
-	return executed, nil
 }
 
-func applyMigration(ctx context.Context, db *gorm.DB, m Migration) error {
-	if len(strings.TrimSpace(m.SQL)) == 0 {
-		return fmt.Errorf("迁移文件 %s 没有可执行语句", m.File)
+// 版本读取、脚本执行和记录共用一个原生事务；并发迁移者拿锁后重新制定计划。
+func (r *MigrationRunner) applyNext(ctx context.Context, pool *sql.DB, all []Migration) (string, error) {
+	tx, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
 	}
-	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 整个脚本作为单条多语句请求提交：PostgreSQL 会在该请求内原子执行，
-		// 任一句失败整体回滚；同时把 30+ 次往返压缩到 1 次，避免云数据库代理
-		// / 弱网环境下逐条往返被超时打断（事务仍保证版本记录与建表同生共死）。
-		if err := tx.Exec(m.SQL).Error; err != nil {
-			return fmt.Errorf("迁移 %s 执行失败：%w", m.File, err)
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('lambo.database.migrate'))"); err != nil {
+		return "", err
+	}
+	if _, err = tx.ExecContext(ctx, createSchemaMigrationsSQL); err != nil {
+		return "", fmt.Errorf("创建版本表：%w", err)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT version FROM schema_migrations`)
+	if err != nil {
+		return "", err
+	}
+	applied := map[int64]bool{}
+	for rows.Next() {
+		var version int64
+		if err = rows.Scan(&version); err != nil {
+			rows.Close()
+			return "", err
 		}
-		// 与读取路径保持一致：标识符加双引号，避免代理层对裸 version 的误判。
-		if err := tx.Exec(`INSERT INTO "schema_migrations" ("version", "applied_at") VALUES (?, ?)`, m.Version, time.Now().UTC()).Error; err != nil {
-			return fmt.Errorf("记录迁移版本 %d 失败：%w", m.Version, err)
-		}
-		return nil
-	})
+		applied[version] = true
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return "", err
+	}
+	rows.Close()
+	plan, err := pendingMigrations(all, applied, r.Dir)
+	if err != nil {
+		return "", err
+	}
+	if len(plan) == 0 {
+		return "", tx.Commit()
+	}
+	m := plan[0]
+	if _, err = tx.ExecContext(ctx, m.SQL); err != nil {
+		return "", fmt.Errorf("迁移 %s 执行失败：%w", m.File, err)
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(version,applied_at) VALUES ($1,$2)`, m.Version, time.Now().UTC()); err != nil {
+		return "", fmt.Errorf("记录迁移版本 %d：%w", m.Version, err)
+	}
+	if err = tx.Commit(); err != nil {
+		return "", fmt.Errorf("提交迁移 %s：%w", m.File, err)
+	}
+	return m.File, nil
 }
 
 const createSchemaMigrationsSQL = `CREATE TABLE IF NOT EXISTS schema_migrations (

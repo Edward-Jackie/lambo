@@ -23,6 +23,7 @@ const execSQLMaxBytes = 4 << 20
 // 这些脚本含多语句与 DO 块，因此按单条多语句请求提交，而不是按分号拆分。
 func runExecSQL(args []string) error {
 	flags := flag.NewFlagSet("exec-sql", flag.ContinueOnError)
+	path := flags.String("conf", "", "配置文件路径")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -37,8 +38,8 @@ func runExecSQL(args []string) error {
 	if script == "" {
 		return fmt.Errorf("SQL 脚本为空")
 	}
-	conf := config.NewConfig()
-	if err := config.Validate(conf); err != nil {
+	conf, err := config.Load(*path)
+	if err != nil {
 		return err
 	}
 	logger := &log.Logger{Logger: zap.NewNop()}

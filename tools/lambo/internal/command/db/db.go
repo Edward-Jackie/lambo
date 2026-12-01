@@ -6,13 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
-	"strings"
 
 	"github.com/Edward-Jackie/lambo/tools/lambo/internal/pkg/helper"
 	"github.com/duke-git/lancet/v2/strutil"
 	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v3"
 )
 
 var rootPath, dsnFlag string
@@ -38,11 +35,11 @@ var CmdSeed = &cobra.Command{
 
 func init() {
 	CmdSeed.Flags().StringVar(&rootPath, "root", "", "Lambo 项目根目录；默认向上查找")
-	CmdSeed.Flags().StringVar(&dsnFlag, "dsn", "", "PostgreSQL DSN；默认读 LAMBO_POSTGRES_DSN 或 backend/config/local.yml")
+	CmdSeed.Flags().StringVar(&dsnFlag, "dsn", "", "PostgreSQL DSN；覆盖 LAMBO_POSTGRES_DSN 与配置文件的 DSN（配置取 APP_CONF 或 backend/config/local.yml）")
 	CmdSeed.Flags().BoolVar(&dryRun, "dry-run", false, "只输出 SQL，不连接数据库")
 	CmdSeed.Flags().BoolVar(&confirmNew, "new", false, "确认旧库从未安装该模块")
 	CmdInit.Flags().StringVar(&initRootPath, "root", "", "Lambo 项目根目录；默认向上查找")
-	CmdInit.Flags().StringVar(&initDSN, "dsn", "", "PostgreSQL DSN；默认读 LAMBO_POSTGRES_DSN 或 backend/config/local.yml")
+	CmdInit.Flags().StringVar(&initDSN, "dsn", "", "PostgreSQL DSN；覆盖 LAMBO_POSTGRES_DSN 与配置文件的 DSN（配置取 APP_CONF 或 backend/config/local.yml）")
 	CmdDB.AddCommand(CmdSeed)
 	CmdDB.AddCommand(CmdInit)
 }
@@ -51,11 +48,9 @@ func init() {
 var initRootPath, initDSN string
 
 var CmdInit = &cobra.Command{
-	Use:   "init",
-	Short: "按顺序安装全部初始化种子（部门岗位、字典、模块菜单）",
-	Long: "在版本化迁移与服务首次启动（bootstrap 账号与 IAM 骨架）之后执行：\n" +
-		"1) 部门/岗位/数据范围页面；2) 系统字典；3) 契约生成的字典数据；4) 各模块 v3 菜单。\n" +
-		"全部脚本幂等，可重复执行。",
+	Use:     "init",
+	Short:   "运行迁移并初始化账号、权限和全部种子",
+	Long:    "从空库完成版本化迁移、管理员与只读账号、IAM、部门岗位、字典与业务菜单初始化。复用后端配置，全程不监听 HTTP 端口。已初始化数据库可安全重复执行。",
 	Example: "lambo db init",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -63,104 +58,40 @@ var CmdInit = &cobra.Command{
 	},
 }
 
-// collectSeedPlan 返回一次完整初始化要执行的脚本顺序：
-// 先纯 SQL 种子（部门岗位、系统字典、契约字典），再按模块名排序的 v3 菜单种子。
-// 抽成纯函数便于单测锁住顺序，避免以后新增种子时又漏装。
-func collectSeedPlan(root string) (sqlSeeds []string, menus []string) {
-	sqlSeeds = []string{
-		filepath.Join("backend", "internal", "system", "repository", "seed", "dept_post.sql"),
-		filepath.Join("backend", "internal", "system", "repository", "seed", "dict_seed.sql"),
-	}
-	for _, domain := range []string{"business", "system"} {
-		dir := filepath.Join(root, "backend", "internal", domain, "seed")
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_dict.sql") {
-				continue
-			}
-			sqlSeeds = append(sqlSeeds, filepath.Join("backend", "internal", domain, "seed", entry.Name()))
-		}
-	}
-	for _, domain := range []string{"business", "system"} {
-		dir := filepath.Join(root, "backend", "internal", domain, "seed")
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			name := entry.Name()
-			if entry.IsDir() || !strings.HasSuffix(name, ".sql") || strings.HasSuffix(name, "_dict.sql") {
-				continue
-			}
-			menus = append(menus, strings.TrimSuffix(name, ".sql"))
-		}
-	}
-	sort.Strings(menus)
-	return sqlSeeds, menus
-}
-
-// runInit 把「哪些种子需要手工执行」这条隐含知识固化成命令，
-// 避免只跑 lambo db seed 得到「菜单有、部门岗位页与字典为空」的半初始化状态。
+// runInit 让目标项目自己的后端读取配置并完成迁移与种子，CLI 不再实现第二套配置解析。
 func runInit(cmd *cobra.Command) error {
 	root, err := helper.FindLamboRoot(initRootPath)
 	if err != nil {
 		return err
 	}
-	dsn, err := resolveDSNFor(root, initDSN)
-	if err != nil {
+	// 旧后端会把未知子命令当作启动 HTTP 服务；在运维入口缺失时提前退出。
+	if _, err := os.Stat(filepath.Join(root, "backend", "cmd", "server", "init_db.go")); err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("该项目后端尚未提供无监听 init-db 入口，请先同步数据库初始化模块；旧项目可使用它自带的 CLI 安装种子")
+		}
 		return err
 	}
-	out := cmd.OutOrStdout()
-	sqlSeeds, menus := collectSeedPlan(root)
-	for _, rel := range sqlSeeds {
-		path := filepath.Join(root, rel)
-		if _, err := os.Stat(path); err != nil {
-			fmt.Fprintf(out, "跳过（不存在）：%s\n", rel)
-			continue
-		}
-		fmt.Fprintf(out, "→ 执行种子 %s\n", rel)
-		if err := execSeedFile(cmd, root, dsn, path); err != nil {
-			return err
-		}
-	}
-	for _, name := range menus {
-		fmt.Fprintf(out, "→ 安装菜单 %s\n", name)
-		if err := runSeedWith(cmd, root, dsn, name); err != nil {
-			return err
-		}
-	}
-	fmt.Fprintln(out, "初始化种子已全部执行。若菜单未显示，请重新登录刷新权限。")
-	return nil
+	return runBackend(cmd, root, initDSN, nil, "init-db")
 }
 
-// execSeedFile 通过后端 exec-sql 子命令执行单个纯 SQL 种子，复用后端的连接与配置。
-func execSeedFile(cmd *cobra.Command, root, dsn, path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("读取 %s：%w", path, err)
+func runBackend(cmd *cobra.Command, root, dsn string, input []byte, args ...string) error {
+	command := append([]string{"-C", filepath.Join(root, "backend"), "run", "./cmd/server"}, args...)
+	runner := exec.CommandContext(cmd.Context(), "go", command...)
+	runner.Env = os.Environ()
+	if path := os.Getenv("APP_CONF"); path != "" {
+		// 子进程将切换到 backend，调用方提供的相对路径需预先锚定。
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		runner.Env = append(runner.Env, "APP_CONF="+abs)
 	}
-	runner := exec.CommandContext(cmd.Context(), "go", "-C", filepath.Join(root, "backend"), "run", "./cmd/server", "exec-sql")
-	runner.Env = append(os.Environ(), "LAMBO_POSTGRES_DSN="+dsn)
-	runner.Stdin = bytes.NewReader(data)
+	if dsn != "" {
+		runner.Env = append(runner.Env, "LAMBO_POSTGRES_DSN="+dsn)
+	}
+	runner.Stdin = bytes.NewReader(input)
 	runner.Stdout, runner.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
-	if err := runner.Run(); err != nil {
-		return fmt.Errorf("应用种子 %s：%w", filepath.Base(path), err)
-	}
-	return nil
-}
-
-// runSeedWith 复用 runSeed 的安装逻辑，但使用 init 自己解析出的 DSN。
-func runSeedWith(cmd *cobra.Command, root, dsn, name string) error {
-	previous := dsnFlag
-	dsnFlag = dsn
-	defer func() { dsnFlag = previous }()
-	previousRoot := rootPath
-	rootPath = root
-	defer func() { rootPath = previousRoot }()
-	return runSeed(cmd, name)
+	return runner.Run()
 }
 
 func runSeed(cmd *cobra.Command, name string) error {
@@ -187,19 +118,11 @@ func runSeed(cmd *cobra.Command, name string) error {
 	if string(bytes.TrimSpace(header)) != "-- Lambo 菜单种子 v3" {
 		return fmt.Errorf("%s 不是第三版 Lambo 菜单种子，请用新版模板更新后再执行", file)
 	}
-	dsn, err := resolveDSN(root)
-	if err != nil {
-		return err
-	}
-	args := []string{"-C", filepath.Join(root, "backend"), "run", "./cmd/server", "seed-menu"}
+	args := []string{"seed-menu"}
 	if confirmNew {
 		args = append(args, "-new")
 	}
-	runner := exec.CommandContext(cmd.Context(), "go", args...)
-	runner.Env = append(os.Environ(), "LAMBO_POSTGRES_DSN="+dsn)
-	runner.Stdin = bytes.NewReader(script)
-	runner.Stdout, runner.Stderr = out, cmd.ErrOrStderr()
-	if err := runner.Run(); err != nil {
+	if err := runBackend(cmd, root, dsnFlag, script, args...); err != nil {
 		return fmt.Errorf("应用菜单种子 %s：%w", filepath.Base(file), err)
 	}
 	return nil
@@ -223,62 +146,4 @@ func locateSeed(root, name string) (string, error) {
 		return match, nil
 	}
 	return "", fmt.Errorf("未找到菜单脚本 backend/internal/{business,system}/seed/%s.sql；先执行 lambo create frontend %s", snake, name)
-}
-
-// resolveDSN 依次取 --dsn、环境变量与开发配置，与后端一致。
-func resolveDSN(root string) (string, error) {
-	return resolveDSNFor(root, dsnFlag)
-}
-
-// resolveDSNFor 是带显式 DSN 的版本，供 db init 与 db seed 共用同一套回退顺序。
-func resolveDSNFor(root, explicit string) (string, error) {
-	if explicit != "" {
-		return explicit, nil
-	}
-	if dsn := os.Getenv("LAMBO_POSTGRES_DSN"); dsn != "" {
-		return dsn, nil
-	}
-	path := filepath.Join(root, "backend", "config", "local.yml")
-	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return "", fmt.Errorf("读取数据库配置 %s：%w", path, err)
-	}
-	if err == nil {
-		var conf map[string]interface{}
-		if err := yaml.Unmarshal(data, &conf); err != nil {
-			return "", fmt.Errorf("无法解析 %s 的 YAML 数据库配置", path)
-		}
-		value, err := lookupConfigKey(conf, "data", "postgres", "dsn")
-		if err != nil {
-			return "", fmt.Errorf("读取数据库配置 %s：%w", path, err)
-		}
-		rawDSN, _ := value.(string)
-		if dsn := strings.TrimSpace(rawDSN); dsn != "" {
-			return dsn, nil
-		}
-	}
-	return "", fmt.Errorf("未提供数据库连接：使用 --dsn、设置 LAMBO_POSTGRES_DSN，或填写 %s 的 data.postgres.dsn", path)
-}
-
-// 后端 Viper 按大小写不敏感的路径取值。存在多个同名键时拒绝选择连接串。
-func lookupConfigKey(root map[string]interface{}, keys ...string) (interface{}, error) {
-	var value interface{} = root
-	for _, key := range keys {
-		entries, ok := value.(map[string]interface{})
-		if !ok {
-			return nil, nil
-		}
-		found := false
-		value = nil
-		for name, entry := range entries {
-			if !strings.EqualFold(name, key) {
-				continue
-			}
-			if found {
-				return nil, fmt.Errorf("配置键 %s 有重复的大小写形式", key)
-			}
-			value, found = entry, true
-		}
-	}
-	return value, nil
 }

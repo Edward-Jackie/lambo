@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Edward-Jackie/lambo/backend/cmd/server/wire"
@@ -21,6 +22,12 @@ const defaultMigrationsDir = "migrations"
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "init-db":
+			if err := initializeDatabase(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		case "seed-menu":
 			if err := seedMenu(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -42,7 +49,17 @@ func main() {
 			return
 		}
 	}
-	conf := config.NewConfig()
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		fmt.Fprintf(os.Stderr, "未知服务子命令 %q\n", os.Args[1])
+		os.Exit(1)
+	}
+	path := flag.String("conf", "", "配置文件路径")
+	flag.Parse()
+	conf, err := config.Load(*path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	// 启动前统一校验必填配置，缺项直接给出具体键名，避免带着半套配置启动。
 	if err := config.Validate(conf); err != nil {
 		fmt.Fprintln(os.Stderr, "配置校验失败：", err)
@@ -64,11 +81,12 @@ func main() {
 func runMigrations(args []string) error {
 	flags := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	dir := flags.String("dir", defaultMigrationsDir, "迁移 SQL 目录，内含 <版本>_<名称>.up.sql")
+	path := flags.String("conf", "", "配置文件路径")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	conf := config.NewConfig()
-	if err := config.Validate(conf); err != nil {
+	conf, err := config.Load(*path)
+	if err != nil {
 		return err
 	}
 	// 迁移是短命令，使用无输出 logger，避免额外创建日志文件。
