@@ -1,5 +1,7 @@
 // 由 Lambo 生成的起始代码，可按业务修改；再次生成遇到差异会停止。
 import type { VbenFormSchema } from '#/adapter/form';
+import type { ManagementOptions, MenuNode } from '#/api/business/management';
+import { menuTree } from '#/api/business/management';
 import type { VxeTableGridOptions } from '#/adapter/vxe-table';
 import type { SystemMenuApi } from '#/api/business/system-menu';
 
@@ -47,148 +49,202 @@ export function fieldText(name: string, value: unknown) {
   return option?.label ?? String(value);
 }
 
-export function getFormSchema(): VbenFormSchema<SystemMenuApi.Payload>[] {
+const kindOptions = options.kind;
+const enabledOptions = options.enabled;
+
+export function getFormSchema(
+  options: ManagementOptions,
+  editId?: number,
+): VbenFormSchema<SystemMenuApi.Payload>[] {
+  const hierarchy = menuTree(options.menus);
+  const grantedCodes = new Set(options.grantedCodes);
+  function parents(
+    nodes: MenuNode[],
+    forButton: boolean,
+  ): Record<string, unknown>[] {
+    return nodes
+      .filter(
+        (m) =>
+          m.id !== editId &&
+          m.kind !== 'button' &&
+          (forButton || m.kind === 'directory'),
+      )
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        disabled: forButton && m.kind !== 'page',
+        children: parents(m.children ?? [], forButton),
+      }));
+  }
+  const permissionOptions = Object.entries(options.permissions).map(
+    ([value, label]) => ({
+      value,
+      label: label + ' · ' + value,
+      disabled: !grantedCodes.has(value),
+    }),
+  );
   return [
-    {
-      fieldName: 'name',
-      label: '菜单名称',
-      component: 'Input',
-      defaultValue: '',
-      componentProps: {
-        maxlength: 64,
-        showWordLimit: true,
-        class: 'w-full',
-      },
-      rules: z.string().trim().min(1, '请输入菜单名称').max(64),
-    },
     {
       fieldName: 'kind',
       label: '类型',
       component: 'Select',
-      defaultValue: undefined,
-      componentProps: {
-        options: options.kind,
-        class: 'w-full',
-      },
-      rules: z
-        .string()
-        .trim()
-        .min(1, '请输入类型')
-        .refine(
-          (value) => options.kind?.some((item) => item.value === value),
-          '请选择有效的类型',
-        ),
+      componentProps: { options: kindOptions },
+      rules: 'required',
+    },
+    {
+      fieldName: 'name',
+      label: '菜单名称',
+      component: 'Input',
+      componentProps: { maxlength: 64, showWordLimit: true },
+      rules: z.string().trim().min(1, '请输入菜单名称').max(64),
     },
     {
       fieldName: 'parentId',
       label: '上级菜单',
-      component: 'InputNumber',
+      component: 'TreeSelect',
       defaultValue: 0,
-      componentProps: {
-        class: 'w-full',
+      dependencies: {
+        triggerFields: ['kind'],
+        resolve: ({ values }) => {
+          const forButton = values.kind === 'button';
+          const validParent = (id: number) => {
+            if (id === 0) return !forButton;
+            return (
+              options.menus.find((m) => m.id === id)?.kind ===
+              (forButton ? 'page' : 'directory')
+            );
+          };
+          return {
+            rules: z
+              .number()
+              .refine(
+                validParent,
+                forButton ? '请选择所属页面' : '请选择上级目录或顶级菜单',
+              ),
+            componentProps: {
+              data: [
+                {
+                  id: 0,
+                  name: '顶级菜单',
+                  disabled: forButton,
+                  children: parents(hierarchy, forButton),
+                },
+              ],
+              nodeKey: 'id',
+              valueKey: 'id',
+              defaultExpandedKeys: [0],
+              checkStrictly: true,
+              filterable: true,
+              props: {
+                label: 'name',
+                value: 'id',
+                children: 'children',
+                disabled: 'disabled',
+              },
+            },
+          };
+        },
       },
-      rules: z.number().finite(),
     },
     {
       fieldName: 'routeName',
       label: '路由名称',
       component: 'Input',
-      defaultValue: '',
-      componentProps: {
-        maxlength: 64,
-        showWordLimit: true,
-        class: 'w-full',
+      componentProps: { maxlength: 64, placeholder: '例如 BusinessReport' },
+      rules: z
+        .string()
+        .trim()
+        .regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/, '请使用字母开头的路由名称'),
+      dependencies: {
+        triggerFields: ['kind'],
+        resolve: ({ values }) => ({ if: values.kind !== 'button' }),
       },
-      rules: z.preprocess(
-        (value) => (value === null || value === '' ? undefined : value),
-        z.string().max(64).optional(),
-      ),
     },
     {
       fieldName: 'path',
       label: '路由路径',
       component: 'Input',
-      defaultValue: '',
-      componentProps: {
-        maxlength: 128,
-        showWordLimit: true,
-        class: 'w-full',
+      componentProps: { maxlength: 128, placeholder: '/business/report' },
+      rules: z
+        .string()
+        .trim()
+        .regex(
+          /^\/business\/[a-zA-Z0-9/_-]+$/,
+          '请输入 /business/ 下的路由路径',
+        ),
+      dependencies: {
+        triggerFields: ['kind'],
+        resolve: ({ values }) => ({ if: values.kind !== 'button' }),
       },
-      rules: z.preprocess(
-        (value) => (value === null || value === '' ? undefined : value),
-        z.string().max(128).optional(),
-      ),
     },
     {
       fieldName: 'component',
       label: '页面组件',
-      component: 'Input',
-      defaultValue: '',
+      component: 'Select',
+      rules: 'selectRequired',
       componentProps: {
-        maxlength: 128,
-        showWordLimit: true,
-        class: 'w-full',
+        filterable: true,
+        options: Object.entries(options.components).map(([value, label]) => ({
+          value,
+          label: label + ' · ' + value,
+        })),
       },
-      rules: z.preprocess(
-        (value) => (value === null || value === '' ? undefined : value),
-        z.string().max(128).optional(),
-      ),
+      dependencies: {
+        triggerFields: ['kind'],
+        resolve: ({ values }) => ({ if: values.kind === 'page' }),
+      },
     },
     {
       fieldName: 'permission',
       label: '权限码',
-      component: 'Input',
-      defaultValue: '',
-      componentProps: {
-        maxlength: 96,
-        showWordLimit: true,
-        class: 'w-full',
+      component: 'Select',
+      dependencies: {
+        triggerFields: ['kind'],
+        resolve: ({ values }) => {
+          const query = values.kind === 'page';
+          return {
+            if: values.kind !== 'directory',
+            rules: z
+              .string()
+              .min(1, '请选择权限码')
+              .refine(
+                (code) => code.endsWith(':query') === query,
+                '请选择对应类型的权限码',
+              ),
+            componentProps: {
+              filterable: true,
+              options: permissionOptions.filter(
+                (p) => p.value.endsWith(':query') === query,
+              ),
+            },
+          };
+        },
       },
-      rules: z.preprocess(
-        (value) => (value === null || value === '' ? undefined : value),
-        z.string().max(96).optional(),
-      ),
     },
     {
       fieldName: 'icon',
       label: '图标',
-      component: 'Input',
-      defaultValue: '',
-      componentProps: {
-        maxlength: 64,
-        showWordLimit: true,
-        class: 'w-full',
+      component: 'IconPicker',
+      dependencies: {
+        triggerFields: ['kind'],
+        resolve: ({ values }) => ({ if: values.kind !== 'button' }),
       },
-      rules: z.preprocess(
-        (value) => (value === null || value === '' ? undefined : value),
-        z.string().max(64).optional(),
-      ),
     },
     {
       fieldName: 'sort',
       label: '排序',
       component: 'InputNumber',
       defaultValue: 0,
-      componentProps: {
-        class: 'w-full',
-      },
-      rules: z.number().finite(),
+      componentProps: { min: 0, precision: 0 },
+      rules: z.number().int().nonnegative(),
     },
     {
       fieldName: 'enabled',
       label: '状态',
       component: 'Select',
       defaultValue: true,
-      componentProps: {
-        options: options.enabled,
-        class: 'w-full',
-      },
-      rules: z
-        .boolean()
-        .refine(
-          (value) => options.enabled?.some((item) => item.value === value),
-          '请选择有效的状态',
-        ),
+      componentProps: { options: enabledOptions },
+      rules: z.boolean(),
     },
   ];
 }
@@ -217,26 +273,21 @@ export function getSearchSchema(): VbenFormSchema[] {
 }
 
 export const columns: VxeTableGridOptions<SystemMenuApi.Row>['columns'] = [
-  { field: 'name', title: '菜单名称', minWidth: 200, treeNode: true },
   {
-    field: 'kind',
-    title: '类型',
-    width: 80,
-    formatter: ({ cellValue }) => fieldText('kind', cellValue),
+    field: 'name',
+    title: '菜单名称',
+    minWidth: 240,
+    align: 'left',
+    treeNode: true,
+    slots: { default: 'menuName' },
   },
-  { field: 'path', title: '路由路径', minWidth: 180 },
-  { field: 'permission', title: '权限码', minWidth: 200 },
-  { field: 'sort', title: '排序', width: 70 },
-  {
-    field: 'enabled',
-    title: '状态',
-    width: 80,
-    formatter: ({ cellValue }) => fieldText('enabled', cellValue),
-  },
+  { field: 'kind', title: '类型', width: 80, slots: { default: 'kind' } },
+  { field: 'enabled', title: '状态', width: 76, slots: { default: 'status' } },
+  { field: 'permission', title: '权限码', minWidth: 205, align: 'left' },
+  { field: 'path', title: '路由路径', minWidth: 195, align: 'left' },
+  { field: 'component', title: '页面组件', minWidth: 210, align: 'left' },
+  { field: 'sort', title: '排序', width: 68 },
   { field: 'id', title: 'ID', visible: false },
-  { field: 'parentId', title: '上级菜单', visible: false },
   { field: 'routeName', title: '路由名称', visible: false },
-  { field: 'component', title: '页面组件', visible: false },
-  { field: 'icon', title: '图标', visible: false },
-  { title: '操作', width: 180, fixed: 'right', slots: { default: 'actions' } },
+  { title: '操作', width: 218, fixed: 'right', slots: { default: 'actions' } },
 ];

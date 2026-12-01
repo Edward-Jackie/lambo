@@ -3,7 +3,7 @@ import type { SystemMenuApi } from '#/api/business/system-menu';
 
 import { computed, ref } from 'vue';
 
-import { useVbenModal } from '@vben/common-ui';
+import { useVbenDrawer } from '@vben/common-ui';
 
 import {
   ElAlert,
@@ -12,7 +12,7 @@ import {
   ElMessage,
 } from 'element-plus';
 
-import { getManagementOptions, menuTree } from '#/api/business/management';
+import { getManagementOptions } from '#/api/business/management';
 import { useVbenForm } from '#/adapter/form';
 import {
   createSystemMenu,
@@ -23,17 +23,19 @@ import {
 import { fields, fieldText, getFormSchema, title } from './data';
 
 // 此组件与页面共用一份字段定义；只读字段不进入提交体。
-interface ModalData {
+interface DrawerData {
   id?: SystemMenuApi.ID;
+  parent?: SystemMenuApi.Row;
   mode: 'create' | 'detail' | 'edit';
 }
 
 const emit = defineEmits<{ success: [] }>();
 const record = ref<SystemMenuApi.Row>();
-const mode = ref<ModalData['mode']>('create');
+const mode = ref<DrawerData['mode']>('create');
 const loadError = ref(false);
 const recordID = ref<SystemMenuApi.ID>();
-const modalTitle = computed(
+const menuNames = ref(new Map<number, string>());
+const drawerTitle = computed(
   () =>
     `${mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '详情'} · ${title}`,
 );
@@ -41,104 +43,37 @@ let requestSequence = 0;
 let saving = false;
 
 const [Form, formApi] = useVbenForm<SystemMenuApi.Payload>({
-  schema: getFormSchema(),
+  schema: [],
   showDefaultActions: false,
   commonConfig: { componentProps: { class: 'w-full' } },
 });
 
-const [Modal, modalApi] = useVbenModal<ModalData>({
+const [Drawer, drawerApi] = useVbenDrawer<DrawerData>({
   onOpenChange: async (open) => {
     const sequence = ++requestSequence;
     if (!open) return;
-    const data = modalApi.getData();
+    const data = drawerApi.getData();
     mode.value = data?.mode ?? 'create';
     recordID.value = data?.id;
     record.value = undefined;
     loadError.value = false;
-    modalApi.setState({ loading: true, confirmDisabled: true });
+    drawerApi.setState({ loading: true, showConfirmButton: false });
     try {
-      // 详情模式不渲染编辑表单，不能等待它挂载后再加载记录。
+      const options = await getManagementOptions();
+      if (sequence !== requestSequence) return;
+      menuNames.value = new Map(
+        options.menus.map((item) => [item.id, item.name]),
+      );
       if (mode.value !== 'detail') {
-        const options = await getManagementOptions();
-        if (sequence !== requestSequence) return;
-        const excluded = new Set<number>(
-          recordID.value === undefined ? [] : [recordID.value],
-        );
-        let changed = true;
-        while (changed) {
-          changed = false;
-          for (const menu of options.menus) {
-            if (excluded.has(menu.parentId) && !excluded.has(menu.id)) {
-              excluded.add(menu.id);
-              changed = true;
-            }
-          }
-        }
-        const parentOptions = [
-          {
-            id: 0,
-            name: '顶级菜单',
-            children: menuTree(
-              options.menus.filter(
-                (menu) => menu.kind !== 'button' && !excluded.has(menu.id),
-              ),
-            ),
-          },
-        ];
-        const schema = getFormSchema().map((field) => {
-          if (field.fieldName === 'parentId')
-            return {
-              ...field,
-              component: 'TreeSelect' as const,
-              componentProps: {
-                data: parentOptions,
-                defaultExpandedKeys: [0],
-                nodeKey: 'id',
-                valueKey: 'id',
-                checkStrictly: true,
-                props: { label: 'name', value: 'id', children: 'children' },
-                class: 'w-full',
-              },
-            };
-          if (
-            field.fieldName === 'component' ||
-            field.fieldName === 'permission'
-          ) {
-            const source =
-              field.fieldName === 'component'
-                ? options.components
-                : options.permissions;
-            return {
-              ...field,
-              component: 'Select' as const,
-              componentProps: {
-                clearable: true,
-                filterable: true,
-                options: Object.entries(source).map(([value, label]) => ({
-                  value,
-                  label: label + ' · ' + value,
-                })),
-                class: 'w-full',
-              },
-            };
-          }
-          if (
-            ['routeName', 'path', 'component', 'icon'].includes(
-              field.fieldName ?? '',
-            )
-          )
-            return {
-              ...field,
-              dependencies: {
-                show: (values: Record<string, unknown>) =>
-                  values.kind !== 'button',
-                triggerFields: ['kind'],
-              },
-            };
-          return field;
-        });
-        formApi.setState({ schema });
+        formApi.setState({ schema: getFormSchema(options, recordID.value) });
         await formApi.reset();
+        if (mode.value === 'create')
+          await formApi.setValues({
+            kind: data?.parent?.kind === 'page' ? 'button' : 'page',
+            parentId: data?.parent?.id ?? 0,
+            sort: 0,
+            enabled: true,
+          });
       }
       if (sequence !== requestSequence) return;
       if (mode.value !== 'create') {
@@ -162,17 +97,17 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
         }
       }
       if (sequence === requestSequence)
-        modalApi.setState({ confirmDisabled: false });
+        drawerApi.setState({ showConfirmButton: mode.value !== 'detail' });
     } catch {
       if (sequence === requestSequence) loadError.value = true;
     } finally {
-      if (sequence === requestSequence) modalApi.setState({ loading: false });
+      if (sequence === requestSequence) drawerApi.setState({ loading: false });
     }
   },
   onConfirm: async () => {
     if (loadError.value || mode.value === 'detail' || saving) return;
     saving = true;
-    modalApi.lock();
+    drawerApi.lock();
     try {
       const { valid } = await formApi.validate();
       if (!valid) return;
@@ -221,24 +156,21 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
         await createSystemMenu(payload);
       }
       ElMessage.success('保存成功');
-      modalApi.close();
+      drawerApi.close();
       emit('success');
     } catch {
       // 请求客户端已显示错误，保留表单供用户修改或重试。
     } finally {
       saving = false;
-      modalApi.unlock();
+      drawerApi.unlock();
     }
   },
 });
+defineExpose({ drawerApi });
 </script>
 
 <template>
-  <Modal
-    :title="modalTitle"
-    :show-confirm-button="mode !== 'detail'"
-    class="w-full max-w-2xl"
-  >
+  <Drawer :title="drawerTitle" class="w-full sm:max-w-[640px]">
     <ElAlert
       v-if="loadError"
       title="加载失败，请关闭后重试"
@@ -251,15 +183,23 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
         :key="field.name"
         :label="field.label"
       >
-        {{ fieldText(field.name, record?.[field.name]) }}
+        {{
+          field.name === 'parentId'
+            ? record?.parentId
+              ? (menuNames.get(record.parentId) ?? record.parentId)
+              : '顶级菜单'
+            : fieldText(field.name, record?.[field.name])
+        }}
       </ElDescriptionsItem>
     </ElDescriptions>
-    <template v-else
-      ><ElAlert
+    <template v-else>
+      <ElAlert
         class="mb-4"
         title="编辑菜单后，已登录用户需重新登录以刷新导航与按钮。新增菜单需在角色中授权。"
         type="info"
-        :closable="false" /><Form
-    /></template>
-  </Modal>
+        :closable="false"
+      />
+      <Form />
+    </template>
+  </Drawer>
 </template>
