@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/resp"
@@ -57,7 +58,16 @@ func (h *AuthHandler) Options(ctx *gin.Context) {
 		h.handleAuthError(ctx, err)
 		return
 	}
-	result["grantedCodes"] = currentAccount(ctx).Codes
+	a := currentAccount(ctx)
+	result["grantedCodes"] = a.Codes
+	codes := append([]string{}, a.Codes...)
+	for c := range a.DelegationScopes {
+		if len(a.ExecutionScopes[c]) == 0 {
+			codes = append(codes, c)
+		}
+	}
+	sort.Strings(codes)
+	result["grantableCodes"] = codes
 	resp.HandleSuccess(ctx, result)
 }
 

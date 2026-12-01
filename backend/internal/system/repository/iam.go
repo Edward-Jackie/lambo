@@ -67,7 +67,15 @@ func (r *Repository) iamWrite(ctx context.Context, change func(*gorm.DB) error) 
 		if required == "" || !owned {
 			return model.ErrIAMForbidden
 		}
+		tx = tx.WithContext(context.WithValue(tx.Statement.Context, iamGrantActorKey{}, &actor))
 		if err := change(tx); err != nil {
+			return err
+		}
+		after := model.Account{ID: actor.ID}
+		if err := loadAccess(tx, &after); err != nil {
+			return err
+		}
+		if err := accountGains(tx, &actor, &after); err != nil {
 			return err
 		}
 		return ensureManager(tx)
@@ -94,7 +102,17 @@ func revokeRole(tx *gorm.DB, id uint64) error {
 	return tx.Where("account_id IN (?)", tx.Model(&model.AccountRole{}).Select("account_id").Where("role_id=?", id)).Delete(&model.Session{}).Error
 }
 
+// 一个菜单节点的启停会同时影响子树中的执行权限和可委派权限。
+func affectedMenuRoles(tx *gorm.DB, id uint64) *gorm.DB {
+	return tx.Raw(`WITH RECURSIVE nodes(id) AS (
+		SELECT id FROM system_menu WHERE id=?
+		UNION SELECT m.id FROM system_menu m JOIN nodes n ON m.parent_id=n.id
+	)
+	SELECT role_id FROM lambo_role_menus WHERE menu_id IN (SELECT id FROM nodes)
+	UNION SELECT role_id FROM lambo_role_delegable_menus WHERE menu_id IN (SELECT id FROM nodes)`, id)
+}
+
 func revokeMenu(tx *gorm.DB, id uint64) error {
-	affected := tx.Table("lambo_account_roles ar").Select("ar.account_id").Joins("JOIN lambo_role_menus rm ON rm.role_id=ar.role_id").Where("rm.menu_id=?", id)
+	affected := tx.Model(&model.AccountRole{}).Select("account_id").Where("role_id IN (?)", affectedMenuRoles(tx, id))
 	return tx.Where("account_id IN (?)", affected).Delete(&model.Session{}).Error
 }

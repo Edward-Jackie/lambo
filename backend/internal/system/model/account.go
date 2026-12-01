@@ -17,12 +17,15 @@ type Account struct {
 	PasswordHash string `gorm:"size:100;not null" json:"-"`
 	RealName     string `gorm:"size:64;not null"`
 	Role         string `gorm:"size:32;not null;default:''" json:"-"`
-	Enabled      bool   `gorm:"not null"`
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	Roles        []SystemRole `gorm:"-" json:"-"`
-	Codes        []string     `gorm:"-" json:"-"`
-	Menus        []SystemMenu `gorm:"-" json:"-"`
+
+	ExecutionScopes  map[string][]ScopeContext `gorm:"-" json:"-"`
+	DelegationScopes map[string][]ScopeContext `gorm:"-" json:"-"`
+	Enabled          bool                      `gorm:"not null"`
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	Roles            []SystemRole `gorm:"-" json:"-"`
+	Codes            []string     `gorm:"-" json:"-"`
+	Menus            []SystemMenu `gorm:"-" json:"-"`
 	// 数据范围快照：多角色合并结果、账号归属部门、自定义部门列表与部门路径。
 	DataScope     DataScope `gorm:"-" json:"-"`
 	DeptID        uint64    `gorm:"-" json:"-"`
@@ -53,3 +56,24 @@ type Session struct {
 }
 
 func (*Session) TableName() string { return "lambo_sessions" }
+
+// PermissionScope 只合并实际授予该动作的角色；账号总范围仅用于诊断展示。
+func (a *Account) PermissionScope(code string) ScopeContext {
+	scopes := a.ExecutionScopes[code]
+	if len(scopes) == 0 {
+		return ScopeContext{ActorID: a.ID, Scope: DataScopeSelf, DeptID: a.DeptID, DeptAncestors: a.DeptAncestors}
+	}
+	if len(scopes) == 1 {
+		return scopes[0]
+	}
+	result := scopes[0]
+	for _, scope := range scopes[1:] {
+		rank, _ := scope.Scope.Rank()
+		best, _ := result.Scope.Rank()
+		if rank > best {
+			result = scope
+		}
+	}
+	result.Alternatives = scopes
+	return result
+}

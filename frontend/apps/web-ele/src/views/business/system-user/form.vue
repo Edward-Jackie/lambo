@@ -63,6 +63,13 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
         const options = await getManagementOptions();
         if (sequence !== requestSequence) return;
         const schema = getFormSchema();
+        const controlled =
+          mode.value === 'create' ||
+          (recordID.value !== undefined &&
+            options.controlledAccountIds?.includes(recordID.value));
+        const assignable = controlled
+          ? options.grantedCodes
+          : (options.grantableCodes ?? options.grantedCodes);
         schema.push({
           fieldName: 'roleIds',
           label: '所属角色',
@@ -74,13 +81,19 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
             options: options.roles.map((role) => ({
               label: role.name + (role.enabled ? '' : '（停用）'),
               value: role.id,
-              disabled: (role.menuIds ?? []).some((id) => {
-                const menu = options.menus.find((item) => item.id === id);
-                return (
-                  !!menu?.permission &&
-                  !options.grantedCodes.includes(menu.permission)
-                );
-              }),
+              disabled:
+                (role.delegableMenuIds ?? []).some((id) => {
+                  const code = options.menus.find(
+                    (item) => item.id === id,
+                  )?.permission;
+                  return !!code && !options.grantedCodes.includes(code);
+                }) ||
+                (role.menuIds ?? []).some((id) => {
+                  const menu = options.menus.find((item) => item.id === id);
+                  return (
+                    !!menu?.permission && !assignable.includes(menu.permission)
+                  );
+                }),
             })),
           },
           rules: z.array(z.number()),

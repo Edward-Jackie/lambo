@@ -5,6 +5,8 @@ import { requestClient } from '#/api/request';
 export interface ManagementOptions {
   roles: SystemRoleApi.Row[];
   grantedCodes: string[];
+  grantableCodes: string[];
+  controlledAccountIds: number[];
   menus: SystemMenuApi.Row[];
   permissions: Record<string, string>;
   components: Record<string, string>;

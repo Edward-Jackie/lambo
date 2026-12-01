@@ -22,8 +22,9 @@ var (
 )
 
 type SystemRole struct {
-	MenuIDs []uint64 `json:"menuIds" gorm:"-"`
-	ID      uint64   `json:"id" gorm:"primaryKey"`
+	DelegableMenuIDs []uint64 `json:"delegableMenuIds" gorm:"-"`
+	MenuIDs          []uint64 `json:"menuIds" gorm:"-"`
+	ID               uint64   `json:"id" gorm:"primaryKey"`
 	// 角色编码
 	Code string `json:"code" gorm:"column:code;not null;size:64;uniqueIndex"`
 	// 角色名称
@@ -44,12 +45,13 @@ func (m *SystemRole) TableName() string { return "system_role" }
 // DataScope 为可选：数据范围的正式配置走独立的 system:datascope:* 接口，
 // 普通角色编辑不写入该列，避免绕过独立权限提升数据范围。
 type SystemRolePayload struct {
-	MenuIDs   []uint64   `json:"menuIds"`
-	Code      *string    `json:"code"`
-	Name      *string    `json:"name"`
-	Enabled   *bool      `json:"enabled"`
-	DataScope *DataScope `json:"dataScope"`
-	Remark    *string    `json:"remark"`
+	DelegableMenuIDs []uint64   `json:"delegableMenuIds"`
+	MenuIDs          []uint64   `json:"menuIds"`
+	Code             *string    `json:"code"`
+	Name             *string    `json:"name"`
+	Enabled          *bool      `json:"enabled"`
+	DataScope        *DataScope `json:"dataScope"`
+	Remark           *string    `json:"remark"`
 }
 
 type SystemRoleQuery struct {

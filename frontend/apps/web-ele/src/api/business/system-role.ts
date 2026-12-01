@@ -6,6 +6,7 @@ export namespace SystemRoleApi {
 
   export interface Row {
     menuIds: number[];
+    delegableMenuIds?: number[];
     id: ID;
     // 角色编码
     code: string;
@@ -19,6 +20,7 @@ export namespace SystemRoleApi {
 
   export interface Payload {
     menuIds: number[];
+    delegableMenuIds?: number[];
     code: string;
     name: string;
     enabled: boolean;

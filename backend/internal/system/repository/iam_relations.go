@@ -25,7 +25,7 @@ func setAccountRoles(tx *gorm.DB, ctx context.Context, id uint64, roleIDs []uint
 			return iamInvalid("角色不存在")
 		}
 	}
-	if err := roleScope(tx, ctx, ids); err != nil {
+	if err := userRolesAllowed(tx, ctx, id, ids, false); err != nil {
 		return err
 	}
 	if err := tx.Where("account_id=?", id).Delete(&model.AccountRole{}).Error; err != nil {
@@ -70,13 +70,6 @@ func setRoleMenus(tx *gorm.DB, ctx context.Context, id uint64, menuIDs []uint64)
 			selected[mid] = true
 			mid = uint64(m.ParentId)
 		}
-	}
-	chosen := make([]model.SystemMenu, 0)
-	for mid := range selected {
-		chosen = append(chosen, byID[mid])
-	}
-	if err := checkScope(tx, ctx, chosen); err != nil {
-		return err
 	}
 	if err := tx.Where("role_id=?", id).Delete(&model.RoleMenu{}).Error; err != nil {
 		return err

@@ -195,6 +195,10 @@ func (h *SystemRoleHandler) decodeSystemRolePayload(ctx *gin.Context) (model.Sys
 				return model.SystemRolePayload{}, invalid
 			}
 
+		case "delegableMenuIds":
+			if err := json.Unmarshal(value, &payload.DelegableMenuIDs); err != nil || payload.DelegableMenuIDs == nil {
+				return model.SystemRolePayload{}, invalid
+			}
 		case "menuIds":
 			if err := json.Unmarshal(value, &payload.MenuIDs); err != nil || payload.MenuIDs == nil {
 				return model.SystemRolePayload{}, invalid

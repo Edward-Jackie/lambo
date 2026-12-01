@@ -153,6 +153,9 @@ func (r *systemDeptRepository) CreateSystemDept(ctx context.Context, item *model
 		if err != nil {
 			return err
 		}
+		if err := checkDeptObject(tx, ctx, item.ParentID, all); err != nil {
+			return err
+		}
 		if len(all) >= maxSystemDepts {
 			return iamConflict("部门最多 1000 项")
 		}
@@ -168,6 +171,9 @@ func (r *systemDeptRepository) CreateSystemDept(ctx context.Context, item *model
 		}
 		item.Ancestors = ancestorsFor(model.SystemDept{ParentID: item.ParentID}, byID, map[uint64]bool{})
 		if err := tx.Create(item).Error; err != nil {
+			return err
+		}
+		if err := checkDeptObject(tx, ctx, item.ID, []model.SystemDept{*item}); err != nil {
 			return err
 		}
 		if err := model.ValidateSystemDeptID(item.ID); err != nil {
@@ -191,12 +197,20 @@ func (r *systemDeptRepository) UpdateSystemDept(ctx context.Context, id uint64, 
 		if payload.ParentID != nil {
 			parentID = *payload.ParentID
 		}
+		if err := checkDeptObject(tx, ctx, id, all); err != nil {
+			return err
+		}
 		if err := validateDeptParent(all, id, parentID); err != nil {
 			return err
 		}
 		name := item.Name
 		if payload.Name != nil {
 			name = *payload.Name
+		}
+		if parentID != item.ParentID {
+			if err := checkDeptMove(tx, ctx, item, parentID, all); err != nil {
+				return err
+			}
 		}
 		if err := checkDeptNameUnique(all, id, parentID, name); err != nil {
 			return err
@@ -226,6 +240,9 @@ func (r *systemDeptRepository) DeleteSystemDept(ctx context.Context, id uint64) 
 		var item model.SystemDept
 		if err := tx.First(&item, id).Error; err != nil {
 			return systemDeptRepositoryError(err)
+		}
+		if err := checkDeptObject(tx, ctx, id, []model.SystemDept{item}); err != nil {
+			return err
 		}
 		var children int64
 		if err := tx.Model(&model.SystemDept{}).Where("parent_id=?", id).Count(&children).Error; err != nil {
@@ -257,4 +274,83 @@ func systemDeptRepositoryError(err error) error {
 		return model.ErrSystemDeptNotFound
 	}
 	return err
+}
+
+// 组织节点没有账号负责人。部门写操作只使用该动作所授的部门范围，根节点要求全域权限。
+func checkDeptObject(tx *gorm.DB, ctx context.Context, id uint64, all []model.SystemDept) error {
+	actor, err := grantActor(tx)
+	if err != nil {
+		return err
+	}
+	scopes := actor.ExecutionScopes[model.RequiredCode(ctx)]
+	if id == 0 && reachableDept(scopes, grantSubject{}) {
+		return nil
+	}
+	for _, d := range all {
+		if d.ID == id && reachableDept(scopes, grantSubject{DeptID: id, Ancestors: d.Ancestors}) {
+			return nil
+		}
+	}
+	return model.ErrIAMForbidden
+}
+
+// 调整父部门会把整棵子树的数据暴露给新上级的“本部门及以下”角色。
+// 使用移动前的部门路径检查每个新增动作的范围，避免先移动再借用扩大的权限。
+func checkDeptMove(tx *gorm.DB, ctx context.Context, item model.SystemDept, parent uint64, all []model.SystemDept) error {
+	if err := checkDeptObject(tx, ctx, parent, all); err != nil {
+		return err
+	}
+	actor, err := grantActor(tx)
+	if err != nil {
+		return err
+	}
+	byID := make(map[uint64]model.SystemDept, len(all))
+	for _, d := range all {
+		byID[d.ID] = d
+	}
+	var newAncestors []uint64
+	for id := parent; id != 0; id = byID[id].ParentID {
+		if deptCovered(model.ScopeContext{Scope: model.DataScopeDeptAndChild, DeptID: id}, item.ID, item.Ancestors) {
+			break
+		}
+		newAncestors = append(newAncestors, id)
+	}
+
+	var grants []struct {
+		Code              string
+		ExecutionRequired bool
+	}
+	if len(newAncestors) > 0 {
+		err = tx.Raw(`WITH grants AS (
+		SELECT role_id,menu_id,false AS delegation FROM lambo_role_menus
+		UNION ALL SELECT role_id,menu_id,true FROM lambo_role_delegable_menus)
+		SELECT m.permission AS code, bool_or(g.delegation OR a.id=? OR EXISTS(
+			SELECT 1 FROM lambo_account_credential_holders h WHERE h.account_id=a.id AND h.holder_id=?)) AS execution_required
+		FROM lambo_accounts a JOIN lambo_account_roles ar ON ar.account_id=a.id
+		JOIN system_role r ON r.id=ar.role_id JOIN grants g ON g.role_id=r.id
+		JOIN system_menu m ON m.id=g.menu_id
+		WHERE a.dept_id IN ? AND r.data_scope=? AND m.permission IS NOT NULL
+		GROUP BY m.permission`, actor.ID, actor.ID, newAncestors, model.DataScopeDeptAndChild).Scan(&grants).Error
+		if err != nil {
+			return err
+		}
+	}
+	for _, d := range all {
+		if !deptCovered(model.ScopeContext{Scope: model.DataScopeDeptAndChild, DeptID: item.ID}, d.ID, d.Ancestors) {
+			continue
+		}
+		target := grantSubject{DeptID: d.ID, Ancestors: d.Ancestors}
+		if !reachableDept(actor.ExecutionScopes[model.RequiredCode(ctx)], target) {
+			return model.ErrIAMForbidden
+		}
+		for _, g := range grants {
+			if reachableDept(actor.ExecutionScopes[g.Code], target) {
+				continue
+			}
+			if g.ExecutionRequired || !reachableDept(actor.DelegationScopes[g.Code], target) {
+				return model.ErrIAMForbidden
+			}
+		}
+	}
+	return nil
 }

@@ -66,6 +66,20 @@ func dataScopeClause(scope model.ScopeContext, deptColumn, ownerColumn string) (
 	if err := validateScopeColumn(ownerColumn); err != nil {
 		return nil, err
 	}
+	if len(scope.Alternatives) > 0 {
+		alternatives := make([]clause.Expression, 0, len(scope.Alternatives))
+		for _, group := range scope.Alternatives {
+			expr, err := dataScopeClause(group, deptColumn, ownerColumn)
+			if err != nil {
+				return nil, err
+			}
+			if expr == nil {
+				return nil, nil
+			}
+			alternatives = append(alternatives, expr)
+		}
+		return clause.Or(alternatives...), nil
+	}
 	dept := clause.Column{Name: deptColumn}
 	owner := clause.Column{Name: ownerColumn}
 	switch scope.Scope {
@@ -132,7 +146,7 @@ func deptTreeCondition(deptColumn string, deptID uint64, ancestors string) (clau
 // loadDataScope 在每次鉴权时计算账号的数据范围快照，写入 Account 的内存字段。
 // 读取启用角色（loadAccess 已填充 account.Roles）的 data_scope，按最宽松优先合并，
 // 并聚合自定义范围的部门 ID；未知枚举值直接返回错误，不静默降级。
-func loadDataScope(db *gorm.DB, account *model.Account) error {
+func loadDataScope(db *gorm.DB, account *model.Account, custom []model.RoleDept) error {
 	account.DataScope = model.DataScopeSelf
 	account.DeptID = 0
 	account.DeptAncestors = ""
@@ -155,7 +169,7 @@ func loadDataScope(db *gorm.DB, account *model.Account) error {
 	}
 
 	scopes := make([]model.DataScope, 0, len(account.Roles))
-	customRoleIDs := make([]uint64, 0)
+	customRoles := map[uint64]bool{}
 	for _, role := range account.Roles {
 		parsed, err := model.ParseDataScope(string(role.DataScope))
 		if err != nil {
@@ -163,7 +177,7 @@ func loadDataScope(db *gorm.DB, account *model.Account) error {
 		}
 		scopes = append(scopes, parsed)
 		if parsed == model.DataScopeCustom {
-			customRoleIDs = append(customRoleIDs, role.ID)
+			customRoles[role.ID] = true
 		}
 	}
 	merged, err := model.MergeDataScopes(scopes)
@@ -172,17 +186,11 @@ func loadDataScope(db *gorm.DB, account *model.Account) error {
 	}
 	account.DataScope = merged
 
-	if len(customRoleIDs) > 0 {
-		var ids []uint64
-		if err := db.Table("system_role_depts").Where("role_id IN ?", customRoleIDs).Pluck("dept_id", &ids).Error; err != nil {
-			return err
-		}
-		seen := make(map[uint64]bool, len(ids))
-		for _, id := range ids {
-			if id != 0 && !seen[id] {
-				seen[id] = true
-				account.CustomDeptIDs = append(account.CustomDeptIDs, id)
-			}
+	seen := map[uint64]bool{}
+	for _, row := range custom {
+		if customRoles[row.RoleID] && row.DeptID != 0 && !seen[row.DeptID] {
+			seen[row.DeptID] = true
+			account.CustomDeptIDs = append(account.CustomDeptIDs, row.DeptID)
 		}
 	}
 	return nil
@@ -265,7 +273,7 @@ func (r *dataScopeConfigRepository) SetDataScopeConfig(ctx context.Context, role
 			return err
 		}
 		// 复用既有越权保护：管理者只能配置自身权限范围覆盖的角色。
-		if err := roleScope(tx, ctx, []uint64{roleID}); err != nil {
+		if err := roleRecipients(tx, ctx, roleID); err != nil {
 			return err
 		}
 		if *payload.DataScope == model.DataScopeCustom && len(payload.DeptIDs) > 0 {
@@ -288,6 +296,9 @@ func (r *dataScopeConfigRepository) SetDataScopeConfig(ctx context.Context, role
 				return err
 			}
 		}
+		if err := roleRecipients(tx, ctx, roleID); err != nil {
+			return err
+		}
 		return revokeRole(tx, roleID)
 	})
 	if err != nil {
@@ -305,13 +316,16 @@ func (r *dataScopeConfigRepository) ResetDataScopeConfig(ctx context.Context, ro
 			}
 			return err
 		}
-		if err := roleScope(tx, ctx, []uint64{roleID}); err != nil {
+		if err := roleRecipients(tx, ctx, roleID); err != nil {
 			return err
 		}
 		if err := tx.Model(&role).Update("data_scope", string(model.DataScopeSelf)).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("role_id=?", roleID).Delete(&model.RoleDept{}).Error; err != nil {
+			return err
+		}
+		if err := roleRecipients(tx, ctx, roleID); err != nil {
 			return err
 		}
 		return revokeRole(tx, roleID)

@@ -78,7 +78,13 @@ func (r *systemRoleRepository) CreateSystemRole(ctx context.Context, item *model
 		if err := model.ValidateSystemRoleID(item.ID); err != nil {
 			return err
 		}
-		return setRoleMenus(tx, ctx, item.ID, item.MenuIDs)
+		if err := setRoleMenus(tx, ctx, item.ID, item.MenuIDs); err != nil {
+			return err
+		}
+		if err := setDelegableMenus(tx, item.ID, item.DelegableMenuIDs); err != nil {
+			return err
+		}
+		return roleRecipients(tx, ctx, item.ID)
 	})
 }
 
@@ -91,7 +97,7 @@ func (r *systemRoleRepository) UpdateSystemRole(ctx context.Context, id uint64, 
 		if !iamCodePattern.MatchString(*payload.Code) {
 			return iamInvalid("角色编码格式无效")
 		}
-		if err := roleScope(tx, ctx, []uint64{id}); err != nil {
+		if err := roleRecipients(tx, ctx, id); err != nil {
 			return err
 		}
 		// 使用字段白名单和 map 保留零值，缺省的可选字段写入 NULL；不修改只读字段。
@@ -105,6 +111,12 @@ func (r *systemRoleRepository) UpdateSystemRole(ctx context.Context, id uint64, 
 			return err
 		}
 		if err := setRoleMenus(tx, ctx, id, payload.MenuIDs); err != nil {
+			return err
+		}
+		if err := setDelegableMenus(tx, id, payload.DelegableMenuIDs); err != nil {
+			return err
+		}
+		if err := roleRecipients(tx, ctx, id); err != nil {
 			return err
 		}
 		if err := revokeRole(tx, id); err != nil {
@@ -126,7 +138,7 @@ func (r *systemRoleRepository) DeleteSystemRole(ctx context.Context, id uint64) 
 		if err := tx.First(&item, id).Error; err != nil {
 			return systemRoleRepositoryError(err)
 		}
-		if err := roleScope(tx, ctx, []uint64{id}); err != nil {
+		if err := roleRecipients(tx, ctx, id); err != nil {
 			return err
 		}
 		var count int64
@@ -137,6 +149,9 @@ func (r *systemRoleRepository) DeleteSystemRole(ctx context.Context, id uint64) 
 			return iamConflict("角色仍分配给用户，请先解除关联")
 		}
 		if err := tx.Where("role_id=?", id).Delete(&model.RoleMenu{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("role_id=?", id).Delete(&model.RoleDelegableMenu{}).Error; err != nil {
 			return err
 		}
 		return tx.Delete(&item).Error

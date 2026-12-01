@@ -149,5 +149,11 @@ func (r *AuthRepository) ManagementOptions(ctx context.Context) (map[string]inte
 	if err != nil {
 		return nil, err
 	}
-	return map[string]interface{}{"roles": roles, "menus": menus, "permissions": r.menuCatalog.Permissions, "components": r.menuCatalog.Components}, nil
+	controlled := []uint64{model.ActorID(ctx)}
+	var managed []uint64
+	if err := r.db.WithContext(ctx).Model(&model.AccountCredentialHolder{}).Where("holder_id=?", model.ActorID(ctx)).Pluck("account_id", &managed).Error; err != nil {
+		return nil, err
+	}
+	controlled = append(controlled, managed...)
+	return map[string]interface{}{"controlledAccountIds": controlled, "roles": roles, "menus": menus, "permissions": r.menuCatalog.Permissions, "components": r.menuCatalog.Components}, nil
 }

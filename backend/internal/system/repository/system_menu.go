@@ -108,6 +108,9 @@ func (r *systemMenuRepository) UpdateSystemMenu(ctx context.Context, id uint64, 
 		if err := checkScope(tx, ctx, []model.SystemMenu{item}); err != nil {
 			return err
 		}
+		if err := menuRecipients(tx, ctx, id); err != nil {
+			return err
+		}
 		return revokeMenu(tx, id)
 	})
 	return &item, systemMenuRepositoryError(err)
@@ -132,7 +135,11 @@ func (r *systemMenuRepository) DeleteSystemMenu(ctx context.Context, id uint64) 
 		if err := tx.Model(&model.RoleMenu{}).Where("menu_id=?", id).Count(&count).Error; err != nil {
 			return err
 		}
-		if count > 0 {
+		var delegated int64
+		if err := tx.Model(&model.RoleDelegableMenu{}).Where("menu_id=?", id).Count(&delegated).Error; err != nil {
+			return err
+		}
+		if count+delegated > 0 {
 			return iamConflict("菜单已被角色授权，请先解除关联")
 		}
 		return tx.Delete(&item).Error

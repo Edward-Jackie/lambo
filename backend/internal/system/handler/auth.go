@@ -84,7 +84,8 @@ func (h *AuthHandler) Authorize(ctx *gin.Context, code string) bool {
 	}
 	for _, granted := range account.Codes {
 		if granted == code {
-			ctx.Request = ctx.Request.WithContext(model.WithRequiredCode(ctx.Request.Context(), code))
+			scopeCtx := model.WithDataScope(ctx.Request.Context(), account.PermissionScope(code))
+			ctx.Request = ctx.Request.WithContext(model.WithRequiredCode(scopeCtx, code))
 			return true
 		}
 	}

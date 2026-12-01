@@ -44,6 +44,14 @@ let saving = false;
 const tree = ref<InstanceType<typeof ElTree>>();
 const treeData = ref<MenuNode[]>([]);
 const selectedMenus = ref<number[]>([]);
+const delegationTree = ref<InstanceType<typeof ElTree>>();
+const delegationData = ref<MenuNode[]>([]);
+const selectedDelegations = ref<number[]>([]);
+const delegatedNames = computed(() =>
+  flattenMenus(delegationData.value)
+    .filter((item) => selectedDelegations.value.includes(item.id))
+    .map((item) => item.name),
+);
 function flattenMenus(items: MenuNode[]): MenuNode[] {
   return items.flatMap((item) => [item, ...flattenMenus(item.children ?? [])]);
 }
@@ -79,9 +87,19 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
           ...menu,
           disabled:
             !!menu.permission &&
-            !options.grantedCodes.includes(menu.permission),
+            !(options.grantableCodes ?? options.grantedCodes).includes(
+              menu.permission,
+            ),
         })),
       );
+      delegationData.value = menuTree(
+        options.menus.map((menu) => ({
+          ...menu,
+          disabled:
+            !menu.permission || !options.grantedCodes.includes(menu.permission),
+        })),
+      );
+      selectedDelegations.value = [];
       selectedMenus.value = [];
       // 详情模式不渲染编辑表单，不能等待它挂载后再加载记录。
       if (mode.value !== 'detail') await formApi.reset();
@@ -92,6 +110,7 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
         if (sequence !== requestSequence) return;
         record.value = result;
         selectedMenus.value = result.menuIds;
+        selectedDelegations.value = result.delegableMenuIds ?? [];
         if (mode.value === 'edit') {
           await formApi.setValues({
             code: result.code,
@@ -103,6 +122,7 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
       }
       await nextTick();
       tree.value?.setCheckedKeys(selectedMenus.value);
+      delegationTree.value?.setCheckedKeys(selectedDelegations.value);
       if (sequence === requestSequence)
         modalApi.setState({ confirmDisabled: false });
     } catch {
@@ -121,6 +141,9 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
       const values = await formApi.getValues();
       const payload: SystemRoleApi.Payload = {
         menuIds: (tree.value?.getCheckedKeys(false) ?? []).map(Number),
+        delegableMenuIds: (
+          delegationTree.value?.getCheckedKeys(false) ?? []
+        ).map(Number),
         code: values.code,
         name: values.name,
         enabled: values.enabled,
@@ -168,6 +191,9 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
       <ElDescriptionsItem label="已授权菜单"
         >{{ treeData.length ? selectedMenus.length : 0 }} 项</ElDescriptionsItem
       >
+      <ElDescriptionsItem label="可委派权限">{{
+        delegatedNames.join('、') || '无'
+      }}</ElDescriptionsItem>
     </ElDescriptions>
     <template v-else>
       <ElAlert
@@ -191,6 +217,23 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
           empty-text="暂无可授权菜单"
         />
       </div>
+      <details class="mt-4 rounded border p-4">
+        <summary class="cursor-pointer font-medium">可委派权限</summary>
+        <p class="my-3 text-sm text-muted-foreground">
+          允许本角色向其他账号分配勾选的动作，业务操作仍由上方执行权限控制。
+        </p>
+        <ElTree
+          ref="delegationTree"
+          :data="delegationData"
+          node-key="id"
+          show-checkbox
+          check-strictly
+          default-expand-all
+          :props="{ label: 'name', children: 'children' }"
+          :default-checked-keys="selectedDelegations"
+          empty-text="暂无可委派权限"
+        />
+      </details>
     </template>
     <ElTree
       v-if="mode === 'detail' && !loadError"

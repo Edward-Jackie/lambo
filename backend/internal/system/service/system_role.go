@@ -45,7 +45,7 @@ func (s *systemRoleService) CreateSystemRole(ctx context.Context, payload model.
 		return nil, err
 	}
 	item := &model.SystemRole{
-		MenuIDs: payload.MenuIDs,
+		MenuIDs: payload.MenuIDs, DelegableMenuIDs: payload.DelegableMenuIDs,
 
 		Code:    *payload.Code,
 		Name:    *payload.Name,

@@ -8,7 +8,7 @@ import (
 var (
 	ErrIAMInvalid   = errors.New("权限配置无效")
 	ErrIAMConflict  = errors.New("配置冲突")
-	ErrIAMForbidden = errors.New("不能管理或分配自身未拥有的权限")
+	ErrIAMForbidden = errors.New("操作超出当前授权权限或数据范围")
 )
 
 const (
@@ -135,6 +135,22 @@ type AccountRole struct {
 }
 
 func (AccountRole) TableName() string { return "lambo_account_roles" }
+
+// RoleDelegableMenu 只授权向其他账号分配菜单动作，不参与登录执行权限。
+type RoleDelegableMenu struct {
+	RoleID uint64 `gorm:"primaryKey"`
+	MenuID uint64 `gorm:"primaryKey;index"`
+}
+
+func (RoleDelegableMenu) TableName() string { return "lambo_role_delegable_menus" }
+
+// AccountCredentialHolder 保留现行密码的管理来源，用于限制凭据托管账号的授权。
+type AccountCredentialHolder struct {
+	AccountID uint64 `gorm:"primaryKey"`
+	HolderID  uint64 `gorm:"primaryKey;index"`
+}
+
+func (AccountCredentialHolder) TableName() string { return "lambo_account_credential_holders" }
 
 type RoleMenu struct {
 	RoleID uint64 `gorm:"primaryKey"`

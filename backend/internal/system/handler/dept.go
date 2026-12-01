@@ -32,7 +32,7 @@ const (
 // 未注入时 ApplyDataScope 按「默认拒绝」退化为仅本人。
 func InjectDataScope(ctx *gin.Context) {
 	if account := currentAccount(ctx); account != nil {
-		ctx.Request = ctx.Request.WithContext(model.WithDataScope(ctx.Request.Context(), account.Scope()))
+		ctx.Request = ctx.Request.WithContext(model.WithDataScope(ctx.Request.Context(), account.PermissionScope(model.RequiredCode(ctx.Request.Context()))))
 	}
 }
 

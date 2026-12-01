@@ -107,11 +107,12 @@ func MergeDataScopes(scopes []DataScope) (DataScope, error) {
 // ScopeContext 是注入请求 context 的数据范围快照。repository 层只信任它，
 // 不接受前端传入的范围参数，保证过滤在后端执行、不依赖前端隐藏。
 type ScopeContext struct {
-	ActorID       uint64    // 当前账号 ID
-	Scope         DataScope // 多角色合并后的范围
-	DeptID        uint64    // 账号归属部门，0 表示未分配
-	DeptAncestors string    // 归属部门的 ancestors，用于「本部门及以下」前缀匹配
-	CustomDeptIDs []uint64  // 自定义范围的部门 ID 列表
+	Alternatives  []ScopeContext `json:"-"` // 仅同一动作的多个角色范围参与并集
+	ActorID       uint64         // 当前账号 ID
+	Scope         DataScope      // 多角色合并后的范围
+	DeptID        uint64         // 账号归属部门，0 表示未分配
+	DeptAncestors string         // 归属部门的 ancestors，用于「本部门及以下」前缀匹配
+	CustomDeptIDs []uint64       // 自定义范围的部门 ID 列表
 }
 
 type dataScopeKey struct{}

@@ -27,7 +27,10 @@ func NewSystemUserRepository(repository *Repository) SystemUserRepository {
 }
 
 func (r *systemUserRepository) ListSystemUser(ctx context.Context, query model.SystemUserQuery) (*model.SystemUserPage, error) {
-	db := r.db.WithContext(ctx).Model(&model.SystemUser{})
+	db, err := ApplyDataScope(ctx, r.db.WithContext(ctx).Model(&model.SystemUser{}), "dept_id", "id")
+	if err != nil {
+		return nil, err
+	}
 	if query.RoleID != nil {
 		db = db.Where("id IN (?)", r.db.Model(&model.AccountRole{}).Select("account_id").Where("role_id=?", *query.RoleID))
 	}
@@ -68,7 +71,7 @@ func (r *systemUserRepository) ListSystemUser(ctx context.Context, query model.S
 	if err := db.Count(&result.Total).Error; err != nil {
 		return nil, err
 	}
-	err := db.Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true}).
+	err = db.Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true}).
 		Offset((query.Page - 1) * query.PageSize).Limit(query.PageSize).Find(&result.Items).Error
 	if err == nil {
 		err = enrichUsers(r.db.WithContext(ctx), result.Items)
@@ -78,7 +81,11 @@ func (r *systemUserRepository) ListSystemUser(ctx context.Context, query model.S
 
 func (r *systemUserRepository) GetSystemUser(ctx context.Context, id uint64) (*model.SystemUser, error) {
 	var item model.SystemUser
-	err := r.db.WithContext(ctx).Where(clause.Eq{Column: "id", Value: id}).First(&item).Error
+	db, err := ApplyDataScope(ctx, r.db.WithContext(ctx).Model(&model.SystemUser{}), "dept_id", "id")
+	if err != nil {
+		return nil, err
+	}
+	err = db.Where(clause.Eq{Column: "id", Value: id}).First(&item).Error
 	if err == nil {
 		items := []model.SystemUser{item}
 		err = enrichUsers(r.db.WithContext(ctx), items)
@@ -97,6 +104,9 @@ func (r *systemUserRepository) CreateSystemUser(ctx context.Context, item *model
 		}
 		// 数字 ID 超出前端安全范围时回滚，避免保存后产生无法精确读取的记录。
 		if err := model.ValidateSystemUserID(item.ID); err != nil {
+			return err
+		}
+		if err := rememberCredential(tx, ctx, item.ID); err != nil {
 			return err
 		}
 		if err := setAccountRoles(tx, ctx, item.ID, item.RoleIDs); err != nil {
@@ -119,7 +129,7 @@ func (r *systemUserRepository) UpdateSystemUser(ctx context.Context, id uint64, 
 		if err := tx.Model(&model.AccountRole{}).Where("account_id=?", id).Pluck("role_id", &oldRoles).Error; err != nil {
 			return err
 		}
-		if err := roleScope(tx, ctx, oldRoles); err != nil {
+		if err := userRolesAllowed(tx, ctx, id, oldRoles, false); err != nil {
 			return err
 		}
 		// 使用字段白名单和 map 保留零值，缺省的可选字段写入 NULL；不修改只读字段。
@@ -167,7 +177,7 @@ func (r *systemUserRepository) DeleteSystemUser(ctx context.Context, id uint64) 
 		if err := tx.Model(&model.AccountRole{}).Where("account_id=?", id).Pluck("role_id", &ids).Error; err != nil {
 			return err
 		}
-		if err := roleScope(tx, ctx, ids); err != nil {
+		if err := userRolesAllowed(tx, ctx, id, ids, false); err != nil {
 			return err
 		}
 		if err := tx.Where("account_id=?", id).Delete(&model.AccountRole{}).Error; err != nil {
@@ -177,6 +187,9 @@ func (r *systemUserRepository) DeleteSystemUser(ctx context.Context, id uint64) 
 			return err
 		}
 		if err := revokeAccount(tx, id); err != nil {
+			return err
+		}
+		if err := tx.Where("account_id=? OR holder_id=?", id, id).Delete(&model.AccountCredentialHolder{}).Error; err != nil {
 			return err
 		}
 		return tx.Delete(&item).Error
@@ -192,10 +205,13 @@ func (r *systemUserRepository) ResetSystemUserPassword(ctx context.Context, id u
 		if err := tx.Model(&model.AccountRole{}).Where("account_id=?", id).Pluck("role_id", &ids).Error; err != nil {
 			return err
 		}
-		if err := roleScope(tx, ctx, ids); err != nil {
+		if err := userRolesAllowed(tx, ctx, id, ids, true); err != nil {
 			return err
 		}
 		if err := tx.Model(&item).Update("password_hash", hash).Error; err != nil {
+			return err
+		}
+		if err := rememberCredential(tx, ctx, id); err != nil {
 			return err
 		}
 		return revokeAccount(tx, id)

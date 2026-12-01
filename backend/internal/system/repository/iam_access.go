@@ -55,12 +55,26 @@ func loadAccess(db *gorm.DB, account *model.Account) error {
 		return err
 	}
 	grants := map[uint64]bool{}
-	ids := make([]uint64, 0)
-	if err := db.Table("lambo_role_menus rm").Select("DISTINCT rm.menu_id").Joins("JOIN system_role r ON r.id=rm.role_id AND r.enabled=?", true).Joins("JOIN lambo_account_roles ar ON ar.role_id=r.id").Where("ar.account_id=?", account.ID).Pluck("rm.menu_id", &ids).Error; err != nil {
-		return err
+	roleIDs := make([]uint64, 0, len(account.Roles))
+	for _, role := range account.Roles {
+		roleIDs = append(roleIDs, role.ID)
 	}
-	for _, id := range ids {
-		grants[id] = true
+	var permissions []model.RoleMenu
+	var delegations []model.RoleDelegableMenu
+	var custom []model.RoleDept
+	if len(roleIDs) > 0 {
+		if err := db.Where("role_id IN ?", roleIDs).Find(&permissions).Error; err != nil {
+			return err
+		}
+		if err := db.Where("role_id IN ?", roleIDs).Find(&delegations).Error; err != nil {
+			return err
+		}
+		if err := db.Where("role_id IN ?", roleIDs).Find(&custom).Error; err != nil {
+			return err
+		}
+	}
+	for _, entry := range permissions {
+		grants[entry.MenuID] = true
 	}
 	menus, err := allMenus(db)
 	if err != nil {
@@ -79,7 +93,47 @@ func loadAccess(db *gorm.DB, account *model.Account) error {
 	}
 	sort.Strings(account.Codes)
 	// 数据范围与角色、菜单、权限码在同一次鉴权加载中计算，保证后续过滤用的是最新授权。
-	return loadDataScope(db, account)
+	if err := loadDataScope(db, account, custom); err != nil {
+		return err
+	}
+	roleScopes := map[uint64]model.ScopeContext{}
+	departments := map[uint64][]uint64{}
+	for _, row := range custom {
+		departments[row.RoleID] = append(departments[row.RoleID], row.DeptID)
+	}
+	for _, role := range account.Roles {
+		scope, err := model.ParseDataScope(string(role.DataScope))
+		if err != nil {
+			return err
+		}
+		roleScopes[role.ID] = model.ScopeContext{ActorID: account.ID, Scope: scope, DeptID: account.DeptID, DeptAncestors: account.DeptAncestors, CustomDeptIDs: departments[role.ID]}
+	}
+	active := map[uint64]string{}
+	for _, m := range account.Menus {
+		active[m.ID] = textValue(m.Permission)
+	}
+	account.ExecutionScopes = map[string][]model.ScopeContext{}
+	for _, row := range permissions {
+		if c := active[row.MenuID]; c != "" {
+			account.ExecutionScopes[c] = append(account.ExecutionScopes[c], roleScopes[row.RoleID])
+		}
+	}
+	// 委派不要求持有菜单执行权，但菜单及其完整祖先链必须有效。
+	all := map[uint64]bool{}
+	for _, m := range menus {
+		all[m.ID] = true
+	}
+	enabled := map[uint64]string{}
+	for _, m := range activeMenus(menus, all) {
+		enabled[m.ID] = textValue(m.Permission)
+	}
+	account.DelegationScopes = map[string][]model.ScopeContext{}
+	for _, row := range delegations {
+		if c := enabled[row.MenuID]; c != "" {
+			account.DelegationScopes[c] = append(account.DelegationScopes[c], roleScopes[row.RoleID])
+		}
+	}
+	return nil
 }
 
 func checkScope(db *gorm.DB, ctx context.Context, menus []model.SystemMenu) error {
@@ -97,17 +151,6 @@ func checkScope(db *gorm.DB, ctx context.Context, menus []model.SystemMenu) erro
 		}
 	}
 	return nil
-}
-
-func roleScope(db *gorm.DB, ctx context.Context, roleIDs []uint64) error {
-	if len(roleIDs) == 0 {
-		return nil
-	}
-	var menus []model.SystemMenu
-	if err := db.Table("system_menu m").Select("DISTINCT m.*").Joins("JOIN lambo_role_menus rm ON rm.menu_id=m.id").Where("rm.role_id IN ?", roleIDs).Scan(&menus).Error; err != nil {
-		return err
-	}
-	return checkScope(db, ctx, menus)
 }
 
 // 批量读取关系，避免检查最后管理员时逐个账号查询数据库。
@@ -259,7 +302,16 @@ func enrichRoles(db *gorm.DB, items []model.SystemRole) error {
 	if err := db.Where("role_id IN ?", ids).Order("menu_id").Find(&rows).Error; err != nil {
 		return err
 	}
+	var delegated []model.RoleDelegableMenu
+	if err := db.Where("role_id IN ?", ids).Order("menu_id").Find(&delegated).Error; err != nil {
+		return err
+	}
+	byRole := map[uint64][]uint64{}
+	for _, m := range delegated {
+		byRole[m.RoleID] = append(byRole[m.RoleID], m.MenuID)
+	}
 	for i := range items {
+		items[i].DelegableMenuIDs = append([]uint64{}, byRole[items[i].ID]...)
 		items[i].MenuIDs = make([]uint64, 0)
 		for _, row := range rows {
 			if row.RoleID == items[i].ID {
