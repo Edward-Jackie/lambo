@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/service"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/request"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/resp"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
-	"io"
-	"net/http"
-	"strconv"
 )
 
 const (
@@ -134,37 +134,14 @@ func (h *SystemUserHandler) DeleteSystemUser(ctx *gin.Context) {
 }
 
 func (h *SystemUserHandler) systemUserID(ctx *gin.Context) (uint64, error) {
-	id, err := strconv.ParseUint(ctx.Param("id"), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("%w: ID 无效", model.ErrSystemUserInvalid)
-	}
-	return id, model.ValidateSystemUserID(id)
+	return request.UintID(ctx.Param("id"), model.ErrSystemUserInvalid, model.ValidateSystemUserID)
 }
 
 func (h *SystemUserHandler) decodeSystemUserPayload(ctx *gin.Context) (model.SystemUserPayload, error) {
-	var fields map[string]json.RawMessage
 	invalid := fmt.Errorf("%w: 请求体必须是合法的 JSON 对象，且只能包含可编辑字段", model.ErrSystemUserInvalid)
-	if ctx.ContentType() != "application/json" {
-		return model.SystemUserPayload{}, invalid
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, systemUserMaxBodyBytes))
-	if err := decoder.Decode(&fields); err != nil {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.SystemUserPayload{}, err
-		}
-		return model.SystemUserPayload{}, invalid
-	}
-	if fields == nil {
-		return model.SystemUserPayload{}, invalid
-	}
-	var extra interface{}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.SystemUserPayload{}, err
-		}
-		return model.SystemUserPayload{}, invalid
+	fields, err := request.JSONFields(ctx, systemUserMaxBodyBytes, invalid)
+	if err != nil {
+		return model.SystemUserPayload{}, err
 	}
 	var payload model.SystemUserPayload
 	for name, value := range fields {

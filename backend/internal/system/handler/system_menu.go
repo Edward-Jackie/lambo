@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/service"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/request"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/resp"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
-	"io"
-	"net/http"
-	"strconv"
 )
 
 const (
@@ -134,37 +134,14 @@ func (h *SystemMenuHandler) DeleteSystemMenu(ctx *gin.Context) {
 }
 
 func (h *SystemMenuHandler) systemMenuID(ctx *gin.Context) (uint64, error) {
-	id, err := strconv.ParseUint(ctx.Param("id"), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("%w: ID 无效", model.ErrSystemMenuInvalid)
-	}
-	return id, model.ValidateSystemMenuID(id)
+	return request.UintID(ctx.Param("id"), model.ErrSystemMenuInvalid, model.ValidateSystemMenuID)
 }
 
 func (h *SystemMenuHandler) decodeSystemMenuPayload(ctx *gin.Context) (model.SystemMenuPayload, error) {
-	var fields map[string]json.RawMessage
 	invalid := fmt.Errorf("%w: 请求体必须是合法的 JSON 对象，且只能包含可编辑字段", model.ErrSystemMenuInvalid)
-	if ctx.ContentType() != "application/json" {
-		return model.SystemMenuPayload{}, invalid
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, systemMenuMaxBodyBytes))
-	if err := decoder.Decode(&fields); err != nil {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.SystemMenuPayload{}, err
-		}
-		return model.SystemMenuPayload{}, invalid
-	}
-	if fields == nil {
-		return model.SystemMenuPayload{}, invalid
-	}
-	var extra interface{}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.SystemMenuPayload{}, err
-		}
-		return model.SystemMenuPayload{}, invalid
+	fields, err := request.JSONFields(ctx, systemMenuMaxBodyBytes, invalid)
+	if err != nil {
+		return model.SystemMenuPayload{}, err
 	}
 	var payload model.SystemMenuPayload
 	for name, value := range fields {

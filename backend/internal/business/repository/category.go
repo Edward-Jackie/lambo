@@ -4,11 +4,13 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
+
 	"github.com/Edward-Jackie/lambo/backend/internal/business/model"
 	sysrepo "github.com/Edward-Jackie/lambo/backend/internal/system/repository"
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"strings"
 )
 
 type CategoryRepository interface {
@@ -46,7 +48,7 @@ func (r *categoryRepository) ListCategory(ctx context.Context, query model.Categ
 		return nil, err
 	}
 	err = db.Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true}).
-		Offset((query.Page - 1) * query.PageSize).Limit(query.PageSize).Find(&result.Items).Error
+		Scopes(pagination.Scope(query.Page, query.PageSize)).Find(&result.Items).Error
 	return result, err
 }
 

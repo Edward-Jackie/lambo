@@ -5,9 +5,9 @@ import (
  "encoding/json"
  "errors"
  "fmt"
- "io"
  "net/http"
- {{if eq .IDType "number"}}"strconv"{{end}}
+
+ "{{.Module}}/pkg/helper/request"
  "github.com/gin-gonic/gin"
  "go.uber.org/zap"
  "{{.Module}}/internal/{{.Domain}}/model"
@@ -117,28 +117,14 @@ func (h *{{.StructName}}Handler) Delete{{.StructName}}(ctx *gin.Context) {
 }
 
 func (h *{{.StructName}}Handler) {{.LowerName}}ID(ctx *gin.Context) ({{.IDGoType}}, error) {
- {{if eq .IDType "string"}}id := ctx.Param("id"){{else}}id, err := strconv.ParseUint(ctx.Param("id"), 10, 64)
- if err != nil { return 0, fmt.Errorf("%w: ID 无效", model.Err{{.StructName}}Invalid) }{{end}}
- return id, model.Validate{{.StructName}}ID(id)
+ {{if eq .IDType "string"}}id := ctx.Param("id")
+ return id, model.Validate{{.StructName}}ID(id){{else}}return request.UintID(ctx.Param("id"),model.Err{{.StructName}}Invalid,model.Validate{{.StructName}}ID){{end}}
 }
 
 func (h *{{.StructName}}Handler) decode{{.StructName}}Payload(ctx *gin.Context) (model.{{.StructName}}Payload, error) {
- var fields map[string]json.RawMessage
  invalid := fmt.Errorf("%w: 请求体必须是合法的 JSON 对象，且只能包含可编辑字段", model.Err{{.StructName}}Invalid)
- if ctx.ContentType() != "application/json" { return model.{{.StructName}}Payload{}, invalid }
- decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, {{.LowerName}}MaxBodyBytes))
- if err := decoder.Decode(&fields); err != nil {
-  var limit *http.MaxBytesError
-  if errors.As(err, &limit) { return model.{{.StructName}}Payload{}, err }
-  return model.{{.StructName}}Payload{}, invalid
- }
- if fields == nil { return model.{{.StructName}}Payload{}, invalid }
- var extra interface{}
- if err := decoder.Decode(&extra); err != io.EOF {
-  var limit *http.MaxBytesError
-  if errors.As(err, &limit) { return model.{{.StructName}}Payload{}, err }
-  return model.{{.StructName}}Payload{}, invalid
- }
+ fields, err := request.JSONFields(ctx, {{.LowerName}}MaxBodyBytes, invalid)
+ if err != nil { return model.{{.StructName}}Payload{}, err }
  var payload model.{{.StructName}}Payload
  for name, value := range fields {
   switch name {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/service"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/request"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/resp"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -51,7 +52,7 @@ func (h *AuditHandler) ListAuditLog(ctx *gin.Context) {
 }
 
 func (h *AuditHandler) GetAuditLog(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrAuditInvalid, model.ValidateAuditID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrAuditInvalid, model.ValidateAuditID)
 	if err != nil {
 		h.handleAuditError(ctx, err)
 		return
@@ -105,7 +106,7 @@ func (h *AuditHandler) CreateAuditLog(ctx *gin.Context) {
 }
 
 func (h *AuditHandler) DeleteAuditLog(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrAuditInvalid, model.ValidateAuditID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrAuditInvalid, model.ValidateAuditID)
 	if err != nil {
 		h.handleAuditError(ctx, err)
 		return

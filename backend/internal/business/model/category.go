@@ -8,12 +8,14 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 )
 
 const (
-	CategoryDefaultPageSize = 20
-	CategoryMaxPageSize     = 100
-	CategoryMaxPage         = 1000000
+	CategoryDefaultPageSize = pagination.DefaultSize
+	CategoryMaxPageSize     = pagination.MaxSize
+	CategoryMaxPage         = pagination.MaxPage
 )
 
 var (
@@ -133,11 +135,8 @@ func (p *CategoryQuery) Validate() error {
 	if p == nil {
 		return invalid("缺少查询参数")
 	}
-	if p.Page < 1 || p.Page > CategoryMaxPage {
-		return invalid("page 超出范围")
-	}
-	if p.PageSize < 1 || p.PageSize > CategoryMaxPageSize {
-		return invalid("pageSize 超出范围")
+	if err := pagination.Validate(p.Page, p.PageSize, ErrCategoryInvalid); err != nil {
+		return err
 	}
 	if p.Name != nil {
 

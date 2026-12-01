@@ -8,12 +8,14 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 )
 
 const (
-	SystemMenuDefaultPageSize = 20
-	SystemMenuMaxPageSize     = 100
-	SystemMenuMaxPage         = 1000000
+	SystemMenuDefaultPageSize = pagination.DefaultSize
+	SystemMenuMaxPageSize     = pagination.MaxSize
+	SystemMenuMaxPage         = pagination.MaxPage
 )
 
 var (
@@ -211,11 +213,8 @@ func (p *SystemMenuQuery) Validate() error {
 	if p == nil {
 		return invalid("缺少查询参数")
 	}
-	if p.Page < 1 || p.Page > SystemMenuMaxPage {
-		return invalid("page 超出范围")
-	}
-	if p.PageSize < 1 || p.PageSize > SystemMenuMaxPageSize {
-		return invalid("pageSize 超出范围")
+	if err := pagination.Validate(p.Page, p.PageSize, ErrSystemMenuInvalid); err != nil {
+		return err
 	}
 	if p.Name != nil {
 

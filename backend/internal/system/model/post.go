@@ -6,12 +6,14 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 )
 
 const (
-	SystemPostDefaultPageSize = 20
-	SystemPostMaxPageSize     = 100
-	SystemPostMaxPage         = 1000000
+	SystemPostDefaultPageSize = pagination.DefaultSize
+	SystemPostMaxPageSize     = pagination.MaxSize
+	SystemPostMaxPage         = pagination.MaxPage
 )
 
 var (
@@ -122,11 +124,8 @@ func (q *SystemPostQuery) Validate() error {
 	if q == nil {
 		return invalid("缺少查询参数")
 	}
-	if q.Page < 1 || q.Page > SystemPostMaxPage {
-		return invalid("page 超出范围")
-	}
-	if q.PageSize < 1 || q.PageSize > SystemPostMaxPageSize {
-		return invalid("pageSize 超出范围")
+	if err := pagination.Validate(q.Page, q.PageSize, ErrSystemPostInvalid); err != nil {
+		return err
 	}
 	if q.Code != nil {
 		value := strings.TrimSpace(*q.Code)

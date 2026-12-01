@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -48,7 +49,7 @@ func (r *auditRepository) ListAuditLog(ctx context.Context, query model.AuditLog
 		return nil, err
 	}
 	err := db.Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true}).
-		Offset((query.Page - 1) * query.PageSize).Limit(query.PageSize).Find(&result.Items).Error
+		Scopes(pagination.Scope(query.Page, query.PageSize)).Find(&result.Items).Error
 	return result, err
 }
 

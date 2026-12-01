@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 )
 
 // 字典管理权限码。集中定义在这里，供 ExtraPermissionCatalog 与 handler 复用。
@@ -20,9 +22,9 @@ const (
 )
 
 const (
-	DictDefaultPageSize = 20
-	DictMaxPageSize     = 100
-	DictMaxPage         = 1000000
+	DictDefaultPageSize = pagination.DefaultSize
+	DictMaxPageSize     = pagination.MaxSize
+	DictMaxPage         = pagination.MaxPage
 )
 
 // 字典值类型与语义色调白名单；仅保存语义标识，不保存任何 UI 库 CSS 类名。
@@ -299,14 +301,7 @@ func (q *DictTypeQuery) Validate() error { return validateDictQuery(q.Page, q.Pa
 func (q *DictItemQuery) Validate() error { return validateDictQuery(q.Page, q.PageSize) }
 
 func validateDictQuery(page, pageSize int) error {
-	invalid := func(message string) error { return fmt.Errorf("%w: %s", ErrDictInvalid, message) }
-	if page < 1 || page > DictMaxPage {
-		return invalid("page 超出范围")
-	}
-	if pageSize < 1 || pageSize > DictMaxPageSize {
-		return invalid("pageSize 超出范围")
-	}
-	return nil
+	return pagination.Validate(page, pageSize, ErrDictInvalid)
 }
 
 func (p *DictResolvePayload) Validate() error {

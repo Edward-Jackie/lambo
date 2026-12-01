@@ -4,12 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/service"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/request"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/resp"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -68,7 +67,7 @@ func (h *DictHandler) ListDictTypes(ctx *gin.Context) {
 }
 
 func (h *DictHandler) GetDictType(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrDictInvalid, model.ValidateDictID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrDictInvalid, model.ValidateDictID)
 	if err != nil {
 		h.handleDictError(ctx, err)
 		return
@@ -97,7 +96,7 @@ func (h *DictHandler) CreateDictType(ctx *gin.Context) {
 }
 
 func (h *DictHandler) UpdateDictType(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrDictInvalid, model.ValidateDictID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrDictInvalid, model.ValidateDictID)
 	if err != nil {
 		h.handleDictError(ctx, err)
 		return
@@ -117,7 +116,7 @@ func (h *DictHandler) UpdateDictType(ctx *gin.Context) {
 }
 
 func (h *DictHandler) DeleteDictType(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrDictInvalid, model.ValidateDictID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrDictInvalid, model.ValidateDictID)
 	if err != nil {
 		h.handleDictError(ctx, err)
 		return
@@ -146,7 +145,7 @@ func (h *DictHandler) ListDictItems(ctx *gin.Context) {
 }
 
 func (h *DictHandler) GetDictItem(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrDictInvalid, model.ValidateDictID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrDictInvalid, model.ValidateDictID)
 	if err != nil {
 		h.handleDictError(ctx, err)
 		return
@@ -175,7 +174,7 @@ func (h *DictHandler) CreateDictItem(ctx *gin.Context) {
 }
 
 func (h *DictHandler) UpdateDictItem(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrDictInvalid, model.ValidateDictID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrDictInvalid, model.ValidateDictID)
 	if err != nil {
 		h.handleDictError(ctx, err)
 		return
@@ -195,7 +194,7 @@ func (h *DictHandler) UpdateDictItem(ctx *gin.Context) {
 }
 
 func (h *DictHandler) DeleteDictItem(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrDictInvalid, model.ValidateDictID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrDictInvalid, model.ValidateDictID)
 	if err != nil {
 		h.handleDictError(ctx, err)
 		return
@@ -302,28 +301,9 @@ func p1Require(authorize func(*gin.Context, string) bool) func(string) gin.Handl
 // p1DecodeFields 严格按白名单解码 JSON 对象：限定 Content-Type、1MiB、
 // 拒绝未知字段、拒绝多余内容；MaxBytesError 原样返回以便映射为 413。
 func p1DecodeFields(ctx *gin.Context, invalid error, allowed map[string]func(json.RawMessage) error) error {
-	if ctx.ContentType() != "application/json" {
-		return invalid
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, p1MaxBodyBytes))
-	var fields map[string]json.RawMessage
-	if err := decoder.Decode(&fields); err != nil {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return err
-		}
-		return invalid
-	}
-	if fields == nil {
-		return invalid
-	}
-	var extra interface{}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return err
-		}
-		return invalid
+	fields, err := request.JSONFields(ctx, p1MaxBodyBytes, invalid)
+	if err != nil {
+		return err
 	}
 	for name, value := range fields {
 		assign, ok := allowed[name]
@@ -342,15 +322,6 @@ func p1Assign(target interface{}) func(json.RawMessage) error {
 	return func(value json.RawMessage) error {
 		return json.Unmarshal(value, target)
 	}
-}
-
-// p1ParseID 从路径解析 ID 并调用模块校验函数。
-func p1ParseID(ctx *gin.Context, invalid error, validate func(uint64) error) (uint64, error) {
-	id, err := strconv.ParseUint(ctx.Param("id"), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("%w: ID 无效", invalid)
-	}
-	return id, validate(id)
 }
 
 // p1HandleError 统一错误处理：请求体过大 413、参数无效 400、不存在 404、

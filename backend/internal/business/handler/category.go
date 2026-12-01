@@ -5,15 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+
 	"github.com/Edward-Jackie/lambo/backend/internal/business/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/business/service"
 	sysmodel "github.com/Edward-Jackie/lambo/backend/internal/system/model"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/request"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/resp"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
-	"io"
-	"net/http"
-	"strconv"
 )
 
 // CategoryMenuRegistration 提供 IAM 校验和后台管理所需的模块元数据。
@@ -149,37 +149,14 @@ func (h *CategoryHandler) DeleteCategory(ctx *gin.Context) {
 }
 
 func (h *CategoryHandler) categoryID(ctx *gin.Context) (uint64, error) {
-	id, err := strconv.ParseUint(ctx.Param("id"), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("%w: ID 无效", model.ErrCategoryInvalid)
-	}
-	return id, model.ValidateCategoryID(id)
+	return request.UintID(ctx.Param("id"), model.ErrCategoryInvalid, model.ValidateCategoryID)
 }
 
 func (h *CategoryHandler) decodeCategoryPayload(ctx *gin.Context) (model.CategoryPayload, error) {
-	var fields map[string]json.RawMessage
 	invalid := fmt.Errorf("%w: 请求体必须是合法的 JSON 对象，且只能包含可编辑字段", model.ErrCategoryInvalid)
-	if ctx.ContentType() != "application/json" {
-		return model.CategoryPayload{}, invalid
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, categoryMaxBodyBytes))
-	if err := decoder.Decode(&fields); err != nil {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.CategoryPayload{}, err
-		}
-		return model.CategoryPayload{}, invalid
-	}
-	if fields == nil {
-		return model.CategoryPayload{}, invalid
-	}
-	var extra interface{}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.CategoryPayload{}, err
-		}
-		return model.CategoryPayload{}, invalid
+	fields, err := request.JSONFields(ctx, categoryMaxBodyBytes, invalid)
+	if err != nil {
+		return model.CategoryPayload{}, err
 	}
 	var payload model.CategoryPayload
 	for name, value := range fields {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/service"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/request"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/resp"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -56,7 +57,7 @@ func (h *FileHandler) ListFile(ctx *gin.Context) {
 }
 
 func (h *FileHandler) GetFile(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrFileInvalid, model.ValidateFileID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrFileInvalid, model.ValidateFileID)
 	if err != nil {
 		h.handleFileError(ctx, err)
 		return
@@ -106,7 +107,7 @@ func (h *FileHandler) UploadFile(ctx *gin.Context) {
 
 // DownloadFile 只按 ID 读取元数据，路径由 service 还原并校验，不提供目录遍历。
 func (h *FileHandler) DownloadFile(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrFileInvalid, model.ValidateFileID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrFileInvalid, model.ValidateFileID)
 	if err != nil {
 		h.handleFileError(ctx, err)
 		return
@@ -122,7 +123,7 @@ func (h *FileHandler) DownloadFile(ctx *gin.Context) {
 }
 
 func (h *FileHandler) DeleteFile(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrFileInvalid, model.ValidateFileID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrFileInvalid, model.ValidateFileID)
 	if err != nil {
 		h.handleFileError(ctx, err)
 		return

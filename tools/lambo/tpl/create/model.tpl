@@ -8,12 +8,14 @@ import (
  {{if .UsesStringValidation}}"strings"{{end}}
  "time"
  {{if .UsesStringLength}}"unicode/utf16"{{end}}
+
+ "{{.Module}}/pkg/pagination"
 )
 
 const (
- {{.StructName}}DefaultPageSize = 20
- {{.StructName}}MaxPageSize = 100
- {{.StructName}}MaxPage = 1000000
+ {{.StructName}}DefaultPageSize = pagination.DefaultSize
+ {{.StructName}}MaxPageSize = pagination.MaxSize
+ {{.StructName}}MaxPage = pagination.MaxPage
 )
 
 var (
@@ -72,8 +74,7 @@ func (p *{{.StructName}}Payload) Validate() error {
 func (p *{{.StructName}}Query) Validate() error {
  invalid := func(message string) error { return fmt.Errorf("%w: %s", Err{{.StructName}}Invalid, message) }
  if p == nil { return invalid("缺少查询参数") }
- if p.Page < 1 || p.Page > {{.StructName}}MaxPage { return invalid("page 超出范围") }
- if p.PageSize < 1 || p.PageSize > {{.StructName}}MaxPageSize { return invalid("pageSize 超出范围") }
+ if err := pagination.Validate(p.Page,p.PageSize,Err{{.StructName}}Invalid); err!=nil {return err}
 {{range .SearchFields}} if p.{{.GoName}} != nil {
   {{template "validate-field" .}}
  }

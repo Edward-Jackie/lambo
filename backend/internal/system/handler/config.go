@@ -7,6 +7,7 @@ import (
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/service"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/request"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/resp"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -59,7 +60,7 @@ func (h *ConfigHandler) ListConfig(ctx *gin.Context) {
 }
 
 func (h *ConfigHandler) GetConfig(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrConfigInvalid, model.ValidateConfigID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrConfigInvalid, model.ValidateConfigID)
 	if err != nil {
 		h.handleConfigError(ctx, err)
 		return
@@ -88,7 +89,7 @@ func (h *ConfigHandler) CreateConfig(ctx *gin.Context) {
 }
 
 func (h *ConfigHandler) UpdateConfig(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrConfigInvalid, model.ValidateConfigID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrConfigInvalid, model.ValidateConfigID)
 	if err != nil {
 		h.handleConfigError(ctx, err)
 		return
@@ -108,7 +109,7 @@ func (h *ConfigHandler) UpdateConfig(ctx *gin.Context) {
 }
 
 func (h *ConfigHandler) DeleteConfig(ctx *gin.Context) {
-	id, err := p1ParseID(ctx, model.ErrConfigInvalid, model.ValidateConfigID)
+	id, err := request.UintID(ctx.Param("id"), model.ErrConfigInvalid, model.ValidateConfigID)
 	if err != nil {
 		h.handleConfigError(ctx, err)
 		return

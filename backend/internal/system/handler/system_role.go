@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/service"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/request"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/resp"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
-	"io"
-	"net/http"
-	"strconv"
 )
 
 const (
@@ -134,37 +134,14 @@ func (h *SystemRoleHandler) DeleteSystemRole(ctx *gin.Context) {
 }
 
 func (h *SystemRoleHandler) systemRoleID(ctx *gin.Context) (uint64, error) {
-	id, err := strconv.ParseUint(ctx.Param("id"), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("%w: ID 无效", model.ErrSystemRoleInvalid)
-	}
-	return id, model.ValidateSystemRoleID(id)
+	return request.UintID(ctx.Param("id"), model.ErrSystemRoleInvalid, model.ValidateSystemRoleID)
 }
 
 func (h *SystemRoleHandler) decodeSystemRolePayload(ctx *gin.Context) (model.SystemRolePayload, error) {
-	var fields map[string]json.RawMessage
 	invalid := fmt.Errorf("%w: 请求体必须是合法的 JSON 对象，且只能包含可编辑字段", model.ErrSystemRoleInvalid)
-	if ctx.ContentType() != "application/json" {
-		return model.SystemRolePayload{}, invalid
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, systemRoleMaxBodyBytes))
-	if err := decoder.Decode(&fields); err != nil {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.SystemRolePayload{}, err
-		}
-		return model.SystemRolePayload{}, invalid
-	}
-	if fields == nil {
-		return model.SystemRolePayload{}, invalid
-	}
-	var extra interface{}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.SystemRolePayload{}, err
-		}
-		return model.SystemRolePayload{}, invalid
+	fields, err := request.JSONFields(ctx, systemRoleMaxBodyBytes, invalid)
+	if err != nil {
+		return model.SystemRolePayload{}, err
 	}
 	var payload model.SystemRolePayload
 	for name, value := range fields {

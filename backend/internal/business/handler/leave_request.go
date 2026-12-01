@@ -4,12 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/business/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/business/service"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/request"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/resp"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -151,40 +150,17 @@ func (h *LeaveRequestHandler) actionHandler(action string) gin.HandlerFunc {
 }
 
 func (h *LeaveRequestHandler) leaveRequestID(ctx *gin.Context) (uint64, error) {
-	id, err := strconv.ParseUint(ctx.Param("id"), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("%w: ID 无效", model.ErrLeaveRequestInvalid)
-	}
-	return id, model.ValidateLeaveRequestID(id)
+	return request.UintID(ctx.Param("id"), model.ErrLeaveRequestInvalid, model.ValidateLeaveRequestID)
 }
 
 // decodeLeaveRequestPayload 只接受契约声明为可编辑的字段。
 // status / version / applicantId / deptId / approverId 属于动作或后端赋值字段，
 // 出现在普通编辑提交体时直接返回 400，状态保持不变。
 func (h *LeaveRequestHandler) decodeLeaveRequestPayload(ctx *gin.Context) (model.LeaveRequestPayload, error) {
-	var fields map[string]json.RawMessage
 	invalid := fmt.Errorf("%w: 请求体必须是合法的 JSON 对象，且只能包含 title、days、reason 三个可编辑字段；状态等只读字段需通过动作接口变更", model.ErrLeaveRequestInvalid)
-	if ctx.ContentType() != "application/json" {
-		return model.LeaveRequestPayload{}, invalid
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, leaveRequestMaxBodyBytes))
-	if err := decoder.Decode(&fields); err != nil {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.LeaveRequestPayload{}, err
-		}
-		return model.LeaveRequestPayload{}, invalid
-	}
-	if fields == nil {
-		return model.LeaveRequestPayload{}, invalid
-	}
-	var extra interface{}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.LeaveRequestPayload{}, err
-		}
-		return model.LeaveRequestPayload{}, invalid
+	fields, err := request.JSONFields(ctx, leaveRequestMaxBodyBytes, invalid)
+	if err != nil {
+		return model.LeaveRequestPayload{}, err
 	}
 	var payload model.LeaveRequestPayload
 	editable := map[string]bool{}
@@ -216,29 +192,10 @@ func (h *LeaveRequestHandler) decodeLeaveRequestPayload(ctx *gin.Context) (model
 }
 
 func (h *LeaveRequestHandler) decodeActionPayload(ctx *gin.Context) (model.LeaveRequestActionPayload, error) {
-	var fields map[string]json.RawMessage
 	invalid := fmt.Errorf("%w: 动作请求体必须是合法的 JSON 对象，且只能包含 version 与 comment", model.ErrLeaveRequestInvalid)
-	if ctx.ContentType() != "application/json" {
-		return model.LeaveRequestActionPayload{}, invalid
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, leaveRequestMaxBodyBytes))
-	if err := decoder.Decode(&fields); err != nil {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.LeaveRequestActionPayload{}, err
-		}
-		return model.LeaveRequestActionPayload{}, invalid
-	}
-	if fields == nil {
-		return model.LeaveRequestActionPayload{}, invalid
-	}
-	var extra interface{}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return model.LeaveRequestActionPayload{}, err
-		}
-		return model.LeaveRequestActionPayload{}, invalid
+	fields, err := request.JSONFields(ctx, leaveRequestMaxBodyBytes, invalid)
+	if err != nil {
+		return model.LeaveRequestActionPayload{}, err
 	}
 	var payload model.LeaveRequestActionPayload
 	for name, value := range fields {

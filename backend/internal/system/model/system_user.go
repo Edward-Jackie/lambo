@@ -4,17 +4,18 @@ package model
 import (
 	"errors"
 	"fmt"
-
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 )
 
 const (
 	AccountUsernameIndex      = "ux_lambo_accounts_username"
-	SystemUserDefaultPageSize = 20
-	SystemUserMaxPageSize     = 100
-	SystemUserMaxPage         = 1000000
+	SystemUserDefaultPageSize = pagination.DefaultSize
+	SystemUserMaxPageSize     = pagination.MaxSize
+	SystemUserMaxPage         = pagination.MaxPage
 )
 
 var (
@@ -165,11 +166,8 @@ func (p *SystemUserQuery) Validate() error {
 	if p == nil {
 		return invalid("缺少查询参数")
 	}
-	if p.Page < 1 || p.Page > SystemUserMaxPage {
-		return invalid("page 超出范围")
-	}
-	if p.PageSize < 1 || p.PageSize > SystemUserMaxPageSize {
-		return invalid("pageSize 超出范围")
+	if err := pagination.Validate(p.Page, p.PageSize, ErrSystemUserInvalid); err != nil {
+		return err
 	}
 	if p.Username != nil {
 

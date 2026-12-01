@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/service"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/request"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/resp"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -168,29 +168,10 @@ func (r dataScopeRequest) payload() model.DataScopeConfigPayload {
 }
 
 func (h *SystemDataScopeHandler) decodeDataScopePayload(ctx *gin.Context) (dataScopeRequest, error) {
-	var fields map[string]json.RawMessage
 	invalid := fmt.Errorf("%w: 请求体必须是合法的 JSON 对象，且只能包含可编辑字段", model.ErrDataScopeInvalid)
-	if ctx.ContentType() != "application/json" {
-		return dataScopeRequest{}, invalid
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, systemDataScopeMaxBodyBytes))
-	if err := decoder.Decode(&fields); err != nil {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return dataScopeRequest{}, err
-		}
-		return dataScopeRequest{}, invalid
-	}
-	if fields == nil {
-		return dataScopeRequest{}, invalid
-	}
-	var extra interface{}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
-			return dataScopeRequest{}, err
-		}
-		return dataScopeRequest{}, invalid
+	fields, err := request.JSONFields(ctx, systemDataScopeMaxBodyBytes, invalid)
+	if err != nil {
+		return dataScopeRequest{}, err
 	}
 	var req dataScopeRequest
 	for name, value := range fields {

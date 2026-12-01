@@ -5,8 +5,10 @@ import (
  "context"
  "errors"
  {{if .UsesSubstringSearch}}"strings"{{end}}
+
  "{{ .Module }}/internal/{{.Domain}}/model"{{if and .DataScope (eq .Domain "business")}}
  sysrepo "{{ .Module }}/internal/system/repository"{{end}}
+ "{{.Module}}/pkg/pagination"
  "gorm.io/gorm"
  "gorm.io/gorm/clause"
 )
@@ -39,7 +41,7 @@ func (r *{{.LowerName}}Repository) List{{.StructName}}(ctx context.Context, quer
 {{end}} result := &model.{{.StructName}}Page{Items: make([]model.{{.StructName}}, 0)}
  if err := db.Count(&result.Total).Error; err != nil { return nil, err }
  {{if .DataScope}}err ={{else}}err :={{end}} db.Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true}).
-  Offset((query.Page - 1) * query.PageSize).Limit(query.PageSize).Find(&result.Items).Error
+  Scopes(pagination.Scope(query.Page,query.PageSize)).Find(&result.Items).Error
  return result, err
 }
 

@@ -4,16 +4,17 @@ package model
 import (
 	"errors"
 	"fmt"
-
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 )
 
 const (
-	SystemRoleDefaultPageSize = 20
-	SystemRoleMaxPageSize     = 100
-	SystemRoleMaxPage         = 1000000
+	SystemRoleDefaultPageSize = pagination.DefaultSize
+	SystemRoleMaxPageSize     = pagination.MaxSize
+	SystemRoleMaxPage         = pagination.MaxPage
 )
 
 var (
@@ -147,11 +148,8 @@ func (p *SystemRoleQuery) Validate() error {
 	if p == nil {
 		return invalid("缺少查询参数")
 	}
-	if p.Page < 1 || p.Page > SystemRoleMaxPage {
-		return invalid("page 超出范围")
-	}
-	if p.PageSize < 1 || p.PageSize > SystemRoleMaxPageSize {
-		return invalid("pageSize 超出范围")
+	if err := pagination.Validate(p.Page, p.PageSize, ErrSystemRoleInvalid); err != nil {
+		return err
 	}
 	if p.Code != nil {
 

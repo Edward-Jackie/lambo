@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 )
 
 // 基础文件能力权限码。
@@ -19,9 +21,9 @@ const (
 )
 
 const (
-	FileDefaultPageSize = 20
-	FileMaxPageSize     = 100
-	FileMaxPage         = 1000000
+	FileDefaultPageSize = pagination.DefaultSize
+	FileMaxPageSize     = pagination.MaxSize
+	FileMaxPage         = pagination.MaxPage
 	// MaxFileSize 单文件大小上限 10MiB。
 	MaxFileSize = 10 << 20
 	// DefaultFileStorageDir 存储根目录默认值（相对项目工作目录）。
@@ -184,11 +186,8 @@ type FilePage struct {
 
 func (q *FileQuery) Validate() error {
 	invalid := func(message string) error { return fmt.Errorf("%w: %s", ErrFileInvalid, message) }
-	if q.Page < 1 || q.Page > FileMaxPage {
-		return invalid("page 超出范围")
-	}
-	if q.PageSize < 1 || q.PageSize > FileMaxPageSize {
-		return invalid("pageSize 超出范围")
+	if err := pagination.Validate(q.Page, q.PageSize, ErrFileInvalid); err != nil {
+		return err
 	}
 	if q.Name != nil {
 		value := strings.TrimSpace(*q.Name)

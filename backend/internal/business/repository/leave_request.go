@@ -11,6 +11,7 @@ import (
 	"github.com/Edward-Jackie/lambo/backend/internal/business/model"
 	sysmodel "github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	sysrepository "github.com/Edward-Jackie/lambo/backend/internal/system/repository"
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -58,7 +59,7 @@ func (r *leaveRequestRepository) ListLeaveRequest(ctx context.Context, query mod
 		return nil, err
 	}
 	if err := db.Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true}).
-		Offset((query.Page - 1) * query.PageSize).Limit(query.PageSize).Find(&result.Items).Error; err != nil {
+		Scopes(pagination.Scope(query.Page, query.PageSize)).Find(&result.Items).Error; err != nil {
 		return nil, err
 	}
 	// 待办统计与列表同一次请求返回，流转后刷新列表即可同步刷新统计与按钮。

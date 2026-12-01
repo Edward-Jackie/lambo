@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 )
 
 // 日志审计权限码（日志追加写、不可编辑）。
@@ -19,9 +21,9 @@ const (
 )
 
 const (
-	AuditDefaultPageSize = 20
-	AuditMaxPageSize     = 100
-	AuditMaxPage         = 1000000
+	AuditDefaultPageSize = pagination.DefaultSize
+	AuditMaxPageSize     = pagination.MaxSize
+	AuditMaxPage         = pagination.MaxPage
 )
 
 // 日志类别与结果。
@@ -173,11 +175,8 @@ type ParsedTime struct {
 // Validate 同时完成时间范围解析，返回可在 repository 直接使用的边界。
 func (q *AuditLogQuery) Validate() (ParsedTime, error) {
 	invalid := func(message string) error { return fmt.Errorf("%w: %s", ErrAuditInvalid, message) }
-	if q.Page < 1 || q.Page > AuditMaxPage {
-		return ParsedTime{}, invalid("page 超出范围")
-	}
-	if q.PageSize < 1 || q.PageSize > AuditMaxPageSize {
-		return ParsedTime{}, invalid("pageSize 超出范围")
+	if err := pagination.Validate(q.Page, q.PageSize, ErrAuditInvalid); err != nil {
+		return ParsedTime{}, err
 	}
 	if q.Category != nil && !containsString(AuditCategories, *q.Category) {
 		return ParsedTime{}, invalid("请选择有效的日志类别")

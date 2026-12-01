@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 )
 
 // 参数配置权限码。
@@ -21,9 +23,9 @@ const (
 )
 
 const (
-	ConfigDefaultPageSize = 20
-	ConfigMaxPageSize     = 100
-	ConfigMaxPage         = 1000000
+	ConfigDefaultPageSize = pagination.DefaultSize
+	ConfigMaxPageSize     = pagination.MaxSize
+	ConfigMaxPage         = pagination.MaxPage
 )
 
 // 参数种类：系统参数仅后端维护，可下发参数允许进入前端下发接口。
@@ -187,11 +189,8 @@ func (p *ConfigPayload) Validate() error {
 
 func (q *ConfigQuery) Validate() error {
 	invalid := func(message string) error { return fmt.Errorf("%w: %s", ErrConfigInvalid, message) }
-	if q.Page < 1 || q.Page > ConfigMaxPage {
-		return invalid("page 超出范围")
-	}
-	if q.PageSize < 1 || q.PageSize > ConfigMaxPageSize {
-		return invalid("pageSize 超出范围")
+	if err := pagination.Validate(q.Page, q.PageSize, ErrConfigInvalid); err != nil {
+		return err
 	}
 	if q.Key != nil {
 		value := strings.TrimSpace(*q.Key)

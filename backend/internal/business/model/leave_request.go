@@ -10,12 +10,14 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 )
 
 const (
-	LeaveRequestDefaultPageSize = 20
-	LeaveRequestMaxPageSize     = 100
-	LeaveRequestMaxPage         = 1000000
+	LeaveRequestDefaultPageSize = pagination.DefaultSize
+	LeaveRequestMaxPageSize     = pagination.MaxSize
+	LeaveRequestMaxPage         = pagination.MaxPage
 	LeaveRequestMaxTitleLength  = 128
 	LeaveRequestMaxReasonLength = 500
 	LeaveRequestMaxDays         = 365
@@ -135,11 +137,8 @@ func (q *LeaveRequestQuery) Validate() error {
 	if q == nil {
 		return invalid("缺少查询参数")
 	}
-	if q.Page < 1 || q.Page > LeaveRequestMaxPage {
-		return invalid("page 超出范围")
-	}
-	if q.PageSize < 1 || q.PageSize > LeaveRequestMaxPageSize {
-		return invalid("pageSize 超出范围")
+	if err := pagination.Validate(q.Page, q.PageSize, ErrLeaveRequestInvalid); err != nil {
+		return err
 	}
 	if q.Title != nil {
 		value := strings.TrimSpace(*q.Title)
