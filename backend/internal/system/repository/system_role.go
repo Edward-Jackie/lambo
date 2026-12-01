@@ -4,8 +4,11 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
+	"github.com/Edward-Jackie/lambo/backend/internal/platform/httpserver"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 	"gorm.io/gorm"
@@ -17,6 +20,7 @@ type SystemRoleRepository interface {
 	GetSystemRole(ctx context.Context, id uint64) (*model.SystemRole, error)
 	CreateSystemRole(ctx context.Context, item *model.SystemRole) error
 	UpdateSystemRole(ctx context.Context, id uint64, payload model.SystemRolePayload) (*model.SystemRole, error)
+	SetSystemRoleStatus(ctx context.Context, id uint64, enabled bool) (*model.SystemRole, error)
 	DeleteSystemRole(ctx context.Context, id uint64) error
 }
 
@@ -132,6 +136,46 @@ func (r *systemRoleRepository) UpdateSystemRole(ctx context.Context, id uint64, 
 		item = items[0]
 	}
 	return &item, systemRoleRepositoryError(err)
+}
+
+// SetSystemRoleStatus 在 IAM 锁内读取当前授权，只更新启停状态。重复提交同一状态不撤销会话。
+func (r *systemRoleRepository) SetSystemRoleStatus(ctx context.Context, id uint64, enabled bool) (*model.SystemRole, error) {
+	if model.RequiredCode(ctx) != model.PermissionRoleUpdate {
+		return nil, model.ErrIAMForbidden
+	}
+	start := time.Now()
+	roles := make([]model.SystemRole, 1)
+	role := &roles[0]
+	err := r.iamWrite(ctx, func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(role, id).Error; err != nil {
+			return err
+		}
+		// 包括停用角色已有的执行和可委派权限，以及每个受影响账号的归属。
+		if err := roleRecipients(tx, ctx, id); err != nil {
+			return err
+		}
+		if role.Enabled != enabled {
+			previous := role.Enabled
+			if err := tx.Model(role).Update("enabled", enabled).Error; err != nil {
+				return err
+			}
+			if err := revokeRole(tx, id); err != nil {
+				return err
+			}
+			actor, err := grantActor(tx)
+			if err != nil {
+				return err
+			}
+			entry := model.AuditLog{RequestID: httpserver.RequestIDFromContext(ctx), Category: model.AuditCategoryOperation,
+				ActorID: actor.ID, ActorName: actor.RealName, Module: "system-role", Action: "set-status", Result: model.AuditResultSuccess,
+				DurationMs: time.Since(start).Milliseconds(), Summary: fmt.Sprintf("角色 ID=%d，enabled 从 %t 改为 %t", id, previous, enabled)}
+			if err := tx.Create(&entry).Error; err != nil {
+				return err
+			}
+		}
+		return enrichRoles(tx, roles)
+	})
+	return role, systemRoleRepositoryError(err)
 }
 
 func (r *systemRoleRepository) DeleteSystemRole(ctx context.Context, id uint64) error {

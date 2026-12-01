@@ -52,6 +52,7 @@ func (h *SystemRoleHandler) RegisterRoutes(router gin.IRouter, authorize func(*g
 	router.GET(SystemRoleAPIPath+"/:id", require(SystemRolePermissionQuery), h.GetSystemRole)
 	router.POST(SystemRoleAPIPath, require(SystemRolePermissionCreate), h.CreateSystemRole)
 	router.PUT(SystemRoleAPIPath+"/:id", require(SystemRolePermissionUpdate), h.UpdateSystemRole)
+	router.PATCH(SystemRoleAPIPath+"/:id/status", require(SystemRolePermissionUpdate), h.SetSystemRoleStatus)
 	router.DELETE(SystemRoleAPIPath+"/:id", require(SystemRolePermissionDelete), h.DeleteSystemRole)
 	return nil
 }
@@ -116,6 +117,31 @@ func (h *SystemRoleHandler) UpdateSystemRole(ctx *gin.Context) {
 		return
 	}
 	h.logger.WithContext(ctx).Info("编辑业务记录", zap.String("resource", "system-role"), zap.Uint64("actorID", model.ActorID(ctx.Request.Context())), zap.Any("id", id))
+	resp.HandleSuccess(ctx, item)
+}
+
+func (h *SystemRoleHandler) SetSystemRoleStatus(ctx *gin.Context) {
+	id, err := h.systemRoleID(ctx)
+	if err != nil {
+		h.handleSystemRoleError(ctx, err)
+		return
+	}
+	invalid := fmt.Errorf("%w: 请只提交布尔字段 enabled", model.ErrSystemRoleInvalid)
+	fields, err := request.JSONFields(ctx, systemRoleMaxBodyBytes, invalid)
+	if err != nil {
+		h.handleSystemRoleError(ctx, err)
+		return
+	}
+	var enabled *bool
+	if len(fields) != 1 || json.Unmarshal(fields["enabled"], &enabled) != nil || enabled == nil {
+		h.handleSystemRoleError(ctx, invalid)
+		return
+	}
+	item, err := h.systemRoleService.SetSystemRoleStatus(ctx.Request.Context(), id, *enabled)
+	if err != nil {
+		h.handleSystemRoleError(ctx, err)
+		return
+	}
 	resp.HandleSuccess(ctx, item)
 }
 

@@ -13,6 +13,7 @@ type SystemRoleService interface {
 	GetSystemRole(ctx context.Context, id uint64) (*model.SystemRole, error)
 	CreateSystemRole(ctx context.Context, payload model.SystemRolePayload) (*model.SystemRole, error)
 	UpdateSystemRole(ctx context.Context, id uint64, payload model.SystemRolePayload) (*model.SystemRole, error)
+	SetSystemRoleStatus(ctx context.Context, id uint64, enabled bool) (*model.SystemRole, error)
 	DeleteSystemRole(ctx context.Context, id uint64) error
 }
 
@@ -66,6 +67,13 @@ func (s *systemRoleService) UpdateSystemRole(ctx context.Context, id uint64, pay
 		return nil, err
 	}
 	return s.systemRoleRepository.UpdateSystemRole(ctx, id, payload)
+}
+
+func (s *systemRoleService) SetSystemRoleStatus(ctx context.Context, id uint64, enabled bool) (*model.SystemRole, error) {
+	if err := model.ValidateSystemRoleID(id); err != nil {
+		return nil, err
+	}
+	return s.systemRoleRepository.SetSystemRoleStatus(ctx, id, enabled)
 }
 
 func (s *systemRoleService) DeleteSystemRole(ctx context.Context, id uint64) error {
