@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/Edward-Jackie/lambo/backend/internal/business/model"
+	sysrepo "github.com/Edward-Jackie/lambo/backend/internal/system/repository"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"strings"
@@ -26,6 +27,10 @@ func NewCategoryRepository(repository *Repository) CategoryRepository {
 
 func (r *categoryRepository) ListCategory(ctx context.Context, query model.CategoryQuery) (*model.CategoryPage, error) {
 	db := r.db.WithContext(ctx).Model(&model.Category{})
+	db, err := sysrepo.ApplyCRUDScope(ctx, db, "catalog:category:query")
+	if err != nil {
+		return nil, err
+	}
 	if query.Name != nil {
 
 		// 固定转义符使用户输入中的通配符按字面匹配，条件值始终参数化。
@@ -40,19 +45,28 @@ func (r *categoryRepository) ListCategory(ctx context.Context, query model.Categ
 	if err := db.Count(&result.Total).Error; err != nil {
 		return nil, err
 	}
-	err := db.Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true}).
+	err = db.Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true}).
 		Offset((query.Page - 1) * query.PageSize).Limit(query.PageSize).Find(&result.Items).Error
 	return result, err
 }
 
 func (r *categoryRepository) GetCategory(ctx context.Context, id uint64) (*model.Category, error) {
 	var item model.Category
-	err := r.db.WithContext(ctx).Where(clause.Eq{Column: "id", Value: id}).First(&item).Error
+	db, err := sysrepo.ApplyCRUDScope(ctx, r.db.WithContext(ctx), "catalog:category:query")
+	if err != nil {
+		return nil, err
+	}
+	err = db.Where(clause.Eq{Column: "id", Value: id}).First(&item).Error
 	return &item, categoryRepositoryError(err)
 }
 
 func (r *categoryRepository) CreateCategory(ctx context.Context, item *model.Category) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		owner, dept, err := sysrepo.CRUDOwnership(ctx, tx, "catalog:category:create")
+		if err != nil {
+			return err
+		}
+		item.CreatedBy, item.DeptID = owner, dept
 		if err := tx.Create(item).Error; err != nil {
 			return err
 		}
@@ -64,6 +78,12 @@ func (r *categoryRepository) CreateCategory(ctx context.Context, item *model.Cat
 func (r *categoryRepository) UpdateCategory(ctx context.Context, id uint64, payload model.CategoryPayload) (*model.Category, error) {
 	var item model.Category
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		scoped, err := sysrepo.ApplyCRUDScope(ctx, tx.Model(&model.Category{}), "catalog:category:update")
+		if err != nil {
+			return err
+		}
+		// 三次查询各自从同一个范围条件派生，避免写操作复用锁查询的语句状态。
+		tx = scoped.Session(&gorm.Session{})
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(clause.Eq{Column: "id", Value: id}).First(&item).Error; err != nil {
 			return err
 		}
@@ -83,7 +103,11 @@ func (r *categoryRepository) UpdateCategory(ctx context.Context, id uint64, payl
 }
 
 func (r *categoryRepository) DeleteCategory(ctx context.Context, id uint64) error {
-	result := r.db.WithContext(ctx).Where(clause.Eq{Column: "id", Value: id}).Delete(&model.Category{})
+	db, err := sysrepo.ApplyCRUDScope(ctx, r.db.WithContext(ctx), "catalog:category:delete")
+	if err != nil {
+		return err
+	}
+	result := db.Where(clause.Eq{Column: "id", Value: id}).Delete(&model.Category{})
 	if result.Error != nil {
 		return result.Error
 	}

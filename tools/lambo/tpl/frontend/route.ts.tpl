@@ -5,9 +5,9 @@ import type { RouteRecordRaw } from 'vue-router';
 
 const routes: RouteRecordRaw[] = [
   {
-    name: 'Business{{.StructName}}',
-    path: '/business/{{.Name}}',
-    component: () => import('#/views/business/{{.Name}}/index.vue'),
+    name: '{{.MenuPage.RouteName}}',
+    path: '{{.MenuPage.Path}}',
+    component: () => import('#/views{{.MenuPage.Component}}.vue'),
     meta: { title: {{json .Title}}, icon: 'lucide:folder', keepAlive: true },
   },
 ];

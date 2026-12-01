@@ -81,7 +81,7 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 	}
 	// 含状态动作的领域存在后端赋值、动作专属字段与条件更新，套用普通 CRUD 模板会产出
 	// 允许任意状态写入的错误代码。这类契约只生成领域骨架与手写任务清单。
-	processContract := len(c.Actions) > 0
+	processContract := len(c.Actions) > 0 || len(c.TransactionRules) > 0
 	if processContract {
 		skeleton, err := renderProcessSkeleton(c)
 		if err != nil {
@@ -92,14 +92,27 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 			Data: skeleton,
 		})
 	}
+	kind := "all"
+	if processContract {
+		kind = ""
+		if c.Page != nil {
+			kind = "page"
+		}
+	}
 	var spec create.Spec
-	if !processContract {
+	if kind != "" {
 		spec, err = contractSpec(c)
 		if err != nil {
 			return err
 		}
 	}
 	out := cmd.OutOrStdout()
+	if !generateCheck && !generateDryRun && kind != "" {
+		// 先检查菜单、组件与 CRUD 目标，常规冲突应在写入蓝图产物前返回。
+		if err := create.GenerateFromSpec(l.Root, kind, spec, true, false, io.Discard); err != nil {
+			return err
+		}
+	}
 	fmt.Fprintf(out, "冻结基线：%s v%s（摘要 %s）\n", c.Name, c.Version, c.Hash())
 	fmt.Fprintf(out, "漂移检查：%s\n", driftSummary(diff))
 	fmt.Fprintf(out, "\n契约专属产物：\n")
@@ -107,7 +120,7 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(out, "  %s\n", item.Path)
 	}
 	if processContract {
-		fmt.Fprintf(out, "\n流程领域：检测到 %d 个状态动作，不生成普通 CRUD 起始代码。\n", len(c.Actions))
+		fmt.Fprintf(out, "\n流程领域：检测到 %d 个状态动作、%d 条跨记录事务规则，写入逻辑需要手写。\n", len(c.Actions), len(c.TransactionRules))
 		fmt.Fprintln(out, "  原因：状态字段与后端赋值字段不能进入通用可编辑提交体，动作需手写状态/权限/范围校验与条件更新。")
 	} else {
 		fmt.Fprintf(out, "\nCRUD 起始代码（复用现有生成器）：\n")
@@ -117,16 +130,20 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 		for _, item := range outputs {
 			fmt.Fprintf(out, "\n--- %s ---\n%s\n", item.Path, item.Data)
 		}
-		if !processContract {
-			// CRUD 起始代码也走预览路径，只列产物不写盘。
-			if err := create.GenerateFromSpec(l.Root, "all", spec, true, false, out); err != nil {
-				return fmt.Errorf("预览 CRUD 起始代码：%w", err)
+		if kind != "" {
+			if err := create.GenerateFromSpec(l.Root, kind, spec, true, false, out); err != nil {
+				return err
 			}
 		}
 		fmt.Fprintln(out, "\n[dry-run] 未写入任何文件。确认要生成后去掉 --dry-run。")
 		return nil
 	}
 	if generateCheck {
+		if c.Page != nil {
+			if err := create.GenerateFromSpec(l.Root, "page", spec, false, true, out); err != nil {
+				return err
+			}
+		}
 		var problems []error
 		for _, item := range outputs {
 			existing, err := os.ReadFile(filepath.Join(l.Root, item.Path))
@@ -143,7 +160,7 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 			return errorsJoin(problems)
 		}
 		if processContract {
-			fmt.Fprintln(out, "契约专属产物一致；流程动作代码为手写实现，不在 --check 范围内。")
+			fmt.Fprintln(out, "契约专属产物一致；动作、事务与并发验收需要独立实现和执行。")
 		} else {
 			fmt.Fprintln(out, "契约专属产物一致。")
 		}
@@ -154,27 +171,34 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 	if err := publishContractOutputs(l.Root, outputs, out); err != nil {
 		return err
 	}
+	if kind != "" {
+		if err := create.GenerateFromSpec(l.Root, kind, spec, false, false, out); err != nil {
+			return err
+		}
+	}
 	// 回填 Codemap 实现锚点：把设计视图中的「待回填」替换为真实生成产物路径。
 	if err := backfillCodemap(l, c, frozen.Schema); err != nil {
 		return err
 	}
-	// 普通 CRUD 复用现有生成器；冲突整批拒绝，不覆盖手写文件。
-	if !processContract {
-		if err := create.GenerateFromSpec(l.Root, "all", spec, false, false, out); err != nil {
-			return fmt.Errorf("生成 CRUD 起始代码：%w", err)
+	targets := outputPaths(outputs)
+	if processContract {
+		if c.Page != nil {
+			targets = append(targets, "frontend/apps/web-ele/src/router/routes/modules/business/"+c.Name+".ts", "backend/internal/"+c.Domain+"/seed/"+snakeName(c.Name)+".sql")
 		}
+	} else {
+		targets = append(targets, frozen.Schema.Targets...)
 	}
 	record := Generation{
 		Name: c.Name, Version: c.Version, ContractHash: c.Hash(), ToolVersion: toolVersion,
 		Command: "lambo blueprint generate " + c.Name, GeneratedAt: now(),
-		Targets: append(outputPaths(outputs), frozen.Schema.Targets...),
+		Targets: targets,
 	}
 	if err := writeJSON(l.Generation, record); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "\n生成记录：%s\n", l.Generation)
 	if _, handwrittenDone := handwrittenAnchors(l.Root, c); handwrittenDone {
-		fmt.Fprintf(out, "设计态 Codemap：%s（手写四层与单测已落地，实现锚点与证据已自动回填）\n", l.Codemap)
+		fmt.Fprintf(out, "设计态 Codemap：%s（已定位手写文件与测试源码，运行结果需另行记录）\n", l.Codemap)
 		fmt.Fprintln(out, "提示：再次生成只更新生成区，手写业务动作与页面保持不变；真实数据库联调与浏览器验收仍需另行执行。")
 	} else {
 		fmt.Fprintf(out, "设计态 Codemap：%s（实现锚点待业务接线后回填）\n", l.Codemap)
@@ -199,22 +223,89 @@ func outputPaths(outputs []generatedOutput) []string {
 	return result
 }
 
-// publishContractOutputs 采用「生成区可更新、手写区不覆盖」策略：
-// 契约专属产物带生成区标记时只替换标记之间的内容；没有标记的文件若内容不同则整批拒绝。
-func publishContractOutputs(root string, outputs []generatedOutput, out io.Writer) error {
-	type change struct {
-		path  string
-		state string
-		data  []byte
+// contractChange 为一次发布保留原内容及同目录下的暂存文件。
+type contractChange struct {
+	path     string
+	data     []byte
+	original []byte
+	workDir  string
+}
+
+// stage 完整写入新内容，并保留旧文件的硬链接，用于恢复原内容、权限与手写区。
+func (c *contractChange) stage() error {
+	dir := filepath.Dir(c.path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
 	}
-	changes := []change{}
+	workDir, err := os.MkdirTemp(dir, ".lambo-generate-")
+	if err != nil {
+		return err
+	}
+	c.workDir = workDir
+	staged := filepath.Join(workDir, "new")
+	if err := os.WriteFile(staged, c.data, 0644); err != nil {
+		return err
+	}
+	if c.original == nil {
+		return nil
+	}
+	backup := filepath.Join(workDir, "original")
+	if err := os.Link(c.path, backup); err != nil {
+		return err
+	}
+	info, err := os.Lstat(backup)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("更新生成区需要普通文件")
+	}
+	return os.Chmod(staged, info.Mode().Perm())
+}
+
+func (c *contractChange) publish() error {
+	staged := filepath.Join(c.workDir, "new")
+	if c.original == nil {
+		// 检查后出现的同名文件应保留，独占发布已准备好的新文件。
+		return os.Link(staged, c.path)
+	}
+	if err := c.checkContent(c.original); err != nil {
+		return err
+	}
+	return os.Rename(staged, c.path)
+}
+
+func (c *contractChange) checkContent(want []byte) error {
+	current, err := os.ReadFile(c.path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(current, want) {
+		return fmt.Errorf("文件在生成期间被修改")
+	}
+	return nil
+}
+
+func (c *contractChange) rollback() error {
+	if err := c.checkContent(c.data); err != nil {
+		return err
+	}
+	if c.original == nil {
+		return os.Remove(c.path)
+	}
+	return os.Rename(filepath.Join(c.workDir, "original"), c.path)
+}
+
+// publishContractOutputs 先检查冲突并暂存整批文件，再逐个原子发布；失败时反向恢复。
+func publishContractOutputs(root string, outputs []generatedOutput, out io.Writer) error {
+	var changes []contractChange
 	var problems []error
 	for _, item := range outputs {
 		path := filepath.Join(root, filepath.FromSlash(item.Path))
 		existing, err := os.ReadFile(path)
 		switch {
 		case os.IsNotExist(err):
-			changes = append(changes, change{path: path, state: "新增", data: item.Data})
+			changes = append(changes, contractChange{path: path, data: item.Data})
 		case err != nil:
 			return fmt.Errorf("读取 %s：%w", item.Path, err)
 		case bytes.Equal(existing, item.Data):
@@ -229,37 +320,47 @@ func publishContractOutputs(root string, outputs []generatedOutput, out io.Write
 			if bytes.Equal(existing, merged) {
 				fmt.Fprintf(out, "一致 %s\n", item.Path)
 			} else {
-				changes = append(changes, change{path: path, state: "更新生成区", data: merged})
+				changes = append(changes, contractChange{path: path, data: merged, original: existing})
 			}
 		}
 	}
 	if len(problems) > 0 {
 		return errorsJoin(problems)
 	}
-	written := []string{}
-	success := false
+
 	defer func() {
-		if !success {
-			for _, path := range written {
-				_ = os.Remove(path)
+		for _, change := range changes {
+			if change.workDir != "" {
+				_ = os.RemoveAll(change.workDir)
 			}
 		}
 	}()
-	for _, item := range changes {
-		if err := os.MkdirAll(filepath.Dir(item.path), 0755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(item.path, item.data, 0644); err != nil {
-			return fmt.Errorf("写入 %s：%w", item.path, err)
-		}
-		written = append(written, item.path)
-		if item.state == "更新生成区" {
-			fmt.Fprintf(out, "更新生成区 %s（手写区保留）\n", filepath.ToSlash(item.path[len(root)+1:]))
-		} else {
-			fmt.Fprintf(out, "新增 %s\n", filepath.ToSlash(item.path[len(root)+1:]))
+	for i := range changes {
+		if err := changes[i].stage(); err != nil {
+			return fmt.Errorf("准备 %s：%w", changes[i].path, err)
 		}
 	}
-	success = true
+	for i := range changes {
+		if err := changes[i].publish(); err != nil {
+			problems = append(problems, fmt.Errorf("发布 %s：%w", changes[i].path, err))
+			for j := i - 1; j >= 0; j-- {
+				change := &changes[j]
+				if restoreErr := change.rollback(); restoreErr != nil {
+					problems = append(problems, fmt.Errorf("恢复 %s 失败，暂存文件保留于 %s：%w", change.path, change.workDir, restoreErr))
+					change.workDir = ""
+				}
+			}
+			return errorsJoin(problems)
+		}
+	}
+	for _, change := range changes {
+		rel, _ := filepath.Rel(root, change.path)
+		if change.original == nil {
+			fmt.Fprintf(out, "新增 %s\n", filepath.ToSlash(rel))
+		} else {
+			fmt.Fprintf(out, "更新生成区 %s（手写区保留）\n", filepath.ToSlash(rel))
+		}
+	}
 	return nil
 }
 
@@ -319,7 +420,10 @@ func contractSpec(c *contract.Contract) (create.Spec, error) {
 	enums := c.EnumMap()
 	spec := create.Spec{
 		Name: c.Name, Domain: c.Domain, Title: c.Title, API: c.API,
-		Permission: c.Permission, IDType: c.IDType,
+		Permission: c.Permission, IDType: c.IDType, Page: c.Page,
+	}
+	if len(c.Actions) == 0 && len(c.TransactionRules) == 0 && c.DataScope != (contract.DataScopeDef{}) {
+		spec.DataScope = &c.DataScope
 	}
 	for _, f := range c.Fields {
 		field := create.Field{
@@ -463,12 +567,17 @@ func Active{{ .Name }}Options() []{{ .Name }}Member {
  return result
 }
 {{ end }}
-{{ if .Actions }}
+{{ if .Actions }}{{ if .WorkflowFields }}
+// {{ .Struct }}StateOutcome 保留条件与目标，条件由业务层在事务内判定。
+type {{ .Struct }}StateOutcome struct { When string; To string }
+{{ end }}
 // {{ .Struct }}ActionSpec 描述动作的状态约束，后端动作执行前必须重新校验。
 type {{ .Struct }}ActionSpec struct {
  Name string
  From []string
- To string
+ To string{{ if .WorkflowFields }}
+ Outcomes []{{ .Struct }}StateOutcome
+ Reopens bool{{ end }}
  Permission string
  Guard string
  Scope string
@@ -476,7 +585,7 @@ type {{ .Struct }}ActionSpec struct {
 
 // {{ .Struct }}ActionSpecs 是领域动作契约，供 service 层引用，不替代后端状态校验。
 var {{ .Struct }}ActionSpecs = []{{ .Struct }}ActionSpec{
-{{ range .Actions }} {Name: {{ printf "%q" .Name }}, From: {{ .FromLiteral }}, To: {{ printf "%q" .To }}, Permission: {{ printf "%q" .Permission }}, Guard: {{ printf "%q" .Guard }}, Scope: {{ printf "%q" .Scope }}},
+{{ range .Actions }} {Name: {{ printf "%q" .Name }}, From: {{ .FromLiteral }}, {{ if .Outcomes }}Outcomes: []{{ $.Struct }}StateOutcome{ {{ range .Outcomes }}{When: {{ printf "%q" .When }}, To: {{ printf "%q" .To }}},{{ end }} },{{ else }}To: {{ printf "%q" .To }},{{ end }}{{ if .Reopens }} Reopens:true,{{ end }} Permission: {{ printf "%q" .Permission }}, Guard: {{ printf "%q" .Guard }}, Scope: {{ printf "%q" .Scope }}},
 {{ end }}}
 {{ end }}
 // #endregion lambo:generated
@@ -496,7 +605,8 @@ func renderGoEnums(c *contract.Contract) ([]byte, error) {
 		Name, Version, Struct string
 		Enums                 []enumView
 		Actions               []actionView
-	}{Name: c.Name, Version: c.Version, Struct: structName(c.Name)}
+		WorkflowFields        bool
+	}{Name: c.Name, Version: c.Version, Struct: structName(c.Name), WorkflowFields: c.HasConditionalActions() || c.Workflow != nil}
 	for _, e := range c.Enums {
 		base := "string"
 		if e.StorageType == "number" {
@@ -565,7 +675,9 @@ func renderProcessSkeleton(c *contract.Contract) ([]byte, error) {
 		Actions                          []actionView
 		Fields                           []contract.FieldDef
 		Gaps                             []contract.Gap
-	}{Name: c.Name, Version: c.Version, Struct: structName(c.Name), Fields: c.Fields, Gaps: c.Gaps()}
+		Workflow                         *contract.WorkflowDef
+		WorkflowFields                   bool
+	}{Workflow: c.Workflow, WorkflowFields: c.HasConditionalActions() || c.Workflow != nil, Name: c.Name, Version: c.Version, Struct: structName(c.Name), Fields: c.Fields, Gaps: c.Gaps()}
 	if state := c.StateEnum(); state != nil {
 		view.StateEnum = state.Name
 	}
@@ -608,7 +720,9 @@ var Err{{ .Struct }}IllegalState = fmt.Errorf("当前状态不允许该动作")
 type {{ .Struct }}ActionRule struct {
  Name string
  From []string
- To string
+ To string{{ if .WorkflowFields }}
+ Outcomes []{{ .Struct }}StateOutcome
+ Reopens bool{{ end }}
  Permission string
  Guard string
  Scope string
@@ -618,13 +732,16 @@ type {{ .Struct }}ActionRule struct {
 // {{ .Struct }}ActionRules 是领域动作的唯一规则表，禁止在别处复制状态判断。
 var {{ .Struct }}ActionRules = []{{ .Struct }}ActionRule{
 {{ range .Actions }} {
-  Name: {{ printf "%q" .Name }}, From: {{ .FromLiteral }}, To: {{ printf "%q" .To }},
+  Name: {{ printf "%q" .Name }}, From: {{ .FromLiteral }}, {{ if .Outcomes }}Outcomes: []{{ $.Struct }}StateOutcome{ {{ range .Outcomes }}{When:{{ printf "%q" .When }}, To:{{ printf "%q" .To }}},{{ end }} },{{ else }}To: {{ printf "%q" .To }},{{ end }}{{ if .Reopens }} Reopens:true,{{ end }}
   Permission: {{ printf "%q" .Permission }}, Guard: {{ printf "%q" .Guard }},
   Scope: {{ printf "%q" .Scope }}, Idempotent: {{ .Idempotent }},
  },
 {{ end }}}
 
-// Allows 判断源状态是否允许执行目标动作；未知动作返回错误，避免静默放行。
+{{ if .Workflow }}// {{ .Struct }}InitialStates 列出创建入口；写入时仍需按实际数据选择分支。
+var {{ .Struct }}InitialStates = []{{ .Struct }}StateOutcome{ {{ range .Workflow.Initial }}{When: {{ printf "%q" .When }}, To: {{ printf "%q" .To }}},{{ end }} }
+{{ if .Workflow.Terminals }}var {{ .Struct }}TerminalStates = []string{ {{ range .Workflow.Terminals }}{{ printf "%q" . }},{{ end }} }
+{{ end }}{{ end }}// Allows 判断源状态是否允许执行目标动作；未知动作返回错误，避免静默放行。
 func {{ .Struct }}Allows(action, from string) ({{ .Struct }}ActionRule, error) {
  for _, rule := range {{ .Struct }}ActionRules {
   if rule.Name != action {
@@ -715,14 +832,16 @@ export function isKnown{{ .Name }}(value: {{ .TSType }}): boolean {
 {{ end }}{{ if .Actions }}export interface ActionSpec {
   name: string;
   from: string[];
-  to: string;
+  {{ if .WorkflowFields }}to?: string;
+  outcomes?: { when: string; to: string }[];
+  reopens?: boolean;{{ else }}to: string;{{ end }}
   permission: string;
   guard: string;
   scope: string;
 }
 
 export const actionSpecs: ActionSpec[] = [
-{{ range .Actions }}  { name: {{ .NameLiteral }}, from: {{ .FromLiteral }}, to: {{ .ToLiteral }}, permission: {{ .PermissionLiteral }}, guard: {{ .GuardLiteral }}, scope: {{ .ScopeLiteral }} },
+{{ range .Actions }}  { name: {{ .NameLiteral }}, from: {{ .FromLiteral }}, {{ if .OutcomesLiteral }}outcomes: {{ .OutcomesLiteral }},{{ else }}to: {{ .ToLiteral }},{{ end }}{{ if .Reopens }} reopens: true,{{ end }} permission: {{ .PermissionLiteral }}, guard: {{ .GuardLiteral }}, scope: {{ .ScopeLiteral }} },
 {{ end }}];
 {{ end }}// #endregion lambo:generated
 `
@@ -739,13 +858,16 @@ func renderFrontendDict(c *contract.Contract) ([]byte, error) {
 		EmptyCheck string
 		Members    []memberView
 	}
+	type tsAction struct {
+		NameLiteral, FromLiteral, ToLiteral, PermissionLiteral, GuardLiteral, ScopeLiteral, OutcomesLiteral string
+		Reopens                                                                                             bool
+	}
 	view := struct {
-		Name, Version string
-		Enums         []enumView
-		Actions       []struct {
-			NameLiteral, FromLiteral, ToLiteral, PermissionLiteral, GuardLiteral, ScopeLiteral string
-		}
-	}{Name: c.Name, Version: c.Version}
+		Name, Version  string
+		Enums          []enumView
+		Actions        []tsAction
+		WorkflowFields bool
+	}{Name: c.Name, Version: c.Version, WorkflowFields: c.HasConditionalActions() || c.Workflow != nil}
 	for _, e := range c.Enums {
 		tsType := "string"
 		if e.StorageType == "number" {
@@ -783,9 +905,15 @@ func renderFrontendDict(c *contract.Contract) ([]byte, error) {
 			v, _ := json.Marshal(f)
 			fromParts = append(fromParts, string(v))
 		}
-		view.Actions = append(view.Actions, struct {
-			NameLiteral, FromLiteral, ToLiteral, PermissionLiteral, GuardLiteral, ScopeLiteral string
-		}{string(name), "[" + strings.Join(fromParts, ", ") + "]", string(to), string(perm), string(guard), string(scope)})
+		item := tsAction{NameLiteral: string(name), FromLiteral: "[" + strings.Join(fromParts, ", ") + "]", ToLiteral: string(to), PermissionLiteral: string(perm), GuardLiteral: string(guard), ScopeLiteral: string(scope), Reopens: a.Reopens}
+		if len(a.Outcomes) > 0 {
+			raw, err := json.Marshal(a.Outcomes)
+			if err != nil {
+				return nil, err
+			}
+			item.OutcomesLiteral = string(raw)
+		}
+		view.Actions = append(view.Actions, item)
 	}
 	t, err := template.New("dict").Parse(frontendDictTemplate)
 	if err != nil {

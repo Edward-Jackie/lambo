@@ -12,18 +12,21 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/Edward-Jackie/lambo/tools/lambo/internal/contract"
 	"github.com/duke-git/lancet/v2/strutil"
 )
 
 // Spec 是当前开发期生成契约，不替代后续字典后台与枚举发布模型。
 type Spec struct {
-	Name       string  `json:"name"`
-	Domain     string  `json:"domain"`
-	Title      string  `json:"title"`
-	API        string  `json:"api"`
-	Permission string  `json:"permission"`
-	IDType     string  `json:"idType"`
-	Fields     []Field `json:"fields"`
+	DataScope  *contract.DataScopeDef `json:"dataScope,omitempty"`
+	Page       *contract.PageDef      `json:"page,omitempty"`
+	Name       string                 `json:"name"`
+	Domain     string                 `json:"domain"`
+	Title      string                 `json:"title"`
+	API        string                 `json:"api"`
+	Permission string                 `json:"permission"`
+	IDType     string                 `json:"idType"`
+	Fields     []Field                `json:"fields"`
 }
 
 type Field struct {
@@ -49,7 +52,31 @@ type templateData struct {
 }
 
 func (data templateData) MenuSeedMetadata() map[string]string {
-	return map[string]string{"domain": data.Domain, "name": data.Name, "title": data.Title, "routeName": "Business" + data.StructName(), "permission": data.Permission}
+	page := data.MenuPage()
+	result := map[string]string{"domain": data.Domain, "name": data.Name, "title": data.Title, "routeName": page.RouteName, "permission": data.Permission}
+	if data.Page != nil {
+		result["path"], result["component"] = page.Path, page.Component
+	}
+	return result
+}
+
+func (s Spec) validateScope() error {
+	if s.DataScope == nil {
+		return nil
+	}
+	fields := make([]string, 0, len(s.Fields))
+	for _, field := range s.Fields {
+		fields = append(fields, field.Name)
+	}
+	return s.DataScope.ValidateCRUD(fields)
+}
+
+func (s Spec) MenuPage() contract.PageDef {
+	if s.Page != nil {
+		return *s.Page
+	}
+	path := "/business/" + s.Name
+	return contract.PageDef{Path: path, RouteName: "Business" + s.StructName(), Component: path + "/index"}
 }
 
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$`)
@@ -91,6 +118,9 @@ func loadSpec(name, path string) (Spec, error) {
 	}
 	if strings.TrimSpace(spec.Title) == "" || !apiPattern.MatchString(spec.API) || !permissionPattern.MatchString(spec.Permission) {
 		return spec, fmt.Errorf("必须提供标题、以 / 开头的静态 API 路径和合法权限前缀")
+	}
+	if err := spec.Page.Validate(name); err != nil {
+		return spec, err
 	}
 	if spec.IDType != "number" && spec.IDType != "string" {
 		return spec, fmt.Errorf("idType 只支持 number 或 string")
@@ -149,7 +179,7 @@ func loadSpec(name, path string) (Spec, error) {
 	if editable == 0 {
 		return spec, fmt.Errorf("至少需要一个可编辑字段")
 	}
-	return spec, nil
+	return spec, spec.validateScope()
 }
 
 func (s Spec) StructName() string { return strutil.UpperFirst(strutil.CamelCase(s.Name)) }

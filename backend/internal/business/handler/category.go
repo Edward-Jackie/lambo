@@ -222,6 +222,8 @@ func (h *CategoryHandler) handleCategoryError(ctx *gin.Context, err error) {
 	switch {
 	case errors.As(err, &limit):
 		resp.HandleError(ctx, http.StatusRequestEntityTooLarge, 1, "请求体过大", nil)
+	case errors.Is(err, sysmodel.ErrIAMForbidden):
+		resp.HandleError(ctx, http.StatusForbidden, 1, "无权操作该数据", nil)
 	case errors.Is(err, model.ErrCategoryInvalid):
 		resp.HandleError(ctx, http.StatusBadRequest, 1, err.Error(), nil)
 	case errors.Is(err, model.ErrCategoryNotFound):

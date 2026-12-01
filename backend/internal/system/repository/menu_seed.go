@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"gorm.io/gorm"
@@ -29,6 +30,8 @@ type MenuSeedDefinition struct {
 	Title      string `json:"title"`
 	RouteName  string `json:"routeName"`
 	Permission string `json:"permission"`
+	Path       string `json:"path,omitempty"`
+	Component  string `json:"component,omitempty"`
 }
 
 func iamMarked(tx *gorm.DB, key string) (bool, error) {
@@ -44,12 +47,20 @@ func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition,
 	}
 	hash := fmt.Sprintf("%x", md5.Sum([]byte("menu-seed:"+spec.Domain+":"+spec.Name)))
 	key := "menu-seed-v3:" + hash
-	path := "/business/" + spec.Name
-	component := path + "/index"
+	path, component := spec.Path, spec.Component
+	if path == "" && component == "" {
+		path = "/business/" + spec.Name
+		component = path + "/index"
+	} else if !validSeedPath(path) || !validSeedPath(component) {
+		return "", iamInvalid("菜单种子的 path 与 component 必须是 /business/ 下成对的静态路径")
+	}
 	// 页面权限固定为 <permission>:query；其余按钮权限（含流程动作、文件上传/下载
 	// 等非标准权限码）全部从模块注册目录读取，不硬编码成 query/create/update/delete。
 	pageCode := spec.Permission + ":query"
 	registration, registered := r.menuCatalog.Registrations[component]
+	if spec.Path != "" && !registered {
+		return "", iamInvalid(fmt.Sprintf("组合页面组件 %s 尚未在 Wire 注册", component))
+	}
 	allCodes := []string{pageCode}
 	buttons := make([]seedButton, 0)
 	if registered {
@@ -64,6 +75,10 @@ func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition,
 		for code, label := range registration.Permissions {
 			if code == pageCode {
 				continue
+			}
+			// 协作模块已有自己的查询入口，组合页只安装本页拥有的权限。
+			if strings.HasSuffix(code, ":query") {
+				return "", iamInvalid(fmt.Sprintf("查询权限 %s 应在所属模块注册；组合页的协作模块分别授权", code))
 			}
 			if name, ok := standardLabels[code]; ok {
 				label = name
@@ -106,8 +121,23 @@ func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition,
 			return iamInvalid("请先完成 IAM 初始化")
 		}
 		applied, err := iamMarked(tx, key)
-		if err != nil || applied {
+		if err != nil {
 			return err
+		}
+		if spec.Path != "" {
+			// 检查已有菜单的实际绑定。保留管理员授权和删除决定，入口变更须显式迁移。
+			var current []model.SystemMenu
+			if err := tx.Where("kind = ? AND permission = ?", model.MenuPage, pageCode).Find(&current).Error; err != nil {
+				return err
+			}
+			for _, m := range current {
+				if textValue(m.Path) != path || textValue(m.RouteName) != spec.RouteName || textValue(m.Component) != component {
+					return iamConflict(fmt.Sprintf("菜单 %s 的现有入口与契约不一致，请核对菜单 ID %d 并显式迁移路由路径、名称和组件", pageCode, m.ID))
+				}
+			}
+		}
+		if applied {
+			return nil
 		}
 		// 系统骨架自 rbac-v1 起已包含这些模块，即便管理员后来删除，也保留原决策。
 		if isBootstrapMenu(spec) {
@@ -172,6 +202,10 @@ func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition,
 		return nil
 	})
 	return status, err
+}
+
+func validSeedPath(value string) bool {
+	return strings.HasPrefix(value, "/business/") && iamPathPattern.MatchString(value) && !strings.Contains(value, "//") && !strings.HasSuffix(value, "/")
 }
 
 func isBootstrapMenu(spec MenuSeedDefinition) bool {

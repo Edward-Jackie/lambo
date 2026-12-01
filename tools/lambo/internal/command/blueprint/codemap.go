@@ -39,16 +39,10 @@ func backfillCodemap(l Layout, c *contract.Contract, schema contract.Schema) err
 		if len(anchors) > 0 {
 			anchor = strings.Join(anchors[:min(2, len(anchors))], "、")
 		}
-		evidence := "契约层单测通过"
-		gap := "数据库联调、浏览器验收未执行"
-		if s.Kind == "failure" && len(c.Actions) > 0 {
-			if handwrittenDone {
-				evidence = "service 层动作单测通过（状态/归属/自审/范围/版本冲突）"
-				gap = "真实数据库联调与浏览器验收未执行"
-			} else {
-				evidence = "契约层审核通过"
-				gap = "动作状态/权限/并发校验为手写任务，未联调"
-			}
+		evidence := "契约设计已审核"
+		gap := "待提供业务测试运行结果"
+		if s.Concurrent != nil {
+			gap = "待执行并发验收：" + s.Concurrent.Setup + "；并行动作：" + strings.Join(s.Concurrent.Actions, "、") + "；核对：" + s.Expect
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", s.Name, s.Rule, anchor, evidence, gap)
 	}
@@ -64,13 +58,13 @@ func backfillCodemap(l Layout, c *contract.Contract, schema contract.Schema) err
 
 	b.WriteString("\n## 动作与状态\n\n")
 	if len(c.Actions) == 0 {
-		b.WriteString("不适用（普通 CRUD）。\n")
+		b.WriteString("无状态动作。\n")
 	} else {
 		for _, a := range c.Actions {
-			fmt.Fprintf(&b, "- `%s`：%s → %s；规则表见 `ActionRules`；源码锚点：流程骨架。\n", a.Name, strings.Join(a.From, "/"), a.To)
+			fmt.Fprintf(&b, "- `%s`：%s → %s；规则表见 `ActionRules`；源码锚点：流程骨架。\n", a.Name, strings.Join(a.From, "/"), a.TargetDescription())
 			if handwrittenDone {
-				b.WriteString("  - 手写实现：service 层统一校验状态、权限、数据范围、归属与版本号，repository 层用条件更新拒绝并发覆盖。\n")
-				b.WriteString("  - 验证范围：成功路径、非法状态、越权、自审、越部门、重复/并发；证据：service 与 handler 单测通过（源码级）。\n")
+				b.WriteString("  - 已定位 service、repository、handler 与测试源码，具体行为需按验收场景核对。\n")
+				b.WriteString("  - 待验收：成功路径、非法状态、越权、重复或并发操作。\n")
 				b.WriteString("  - 未验证：真实 PostgreSQL 事务行为与浏览器流转后刷新。\n")
 			} else {
 				b.WriteString("  - 验证范围：成功路径、非法状态、越权、重复/并发；证据：待手写实现后补充。\n")
@@ -83,7 +77,7 @@ func backfillCodemap(l Layout, c *contract.Contract, schema contract.Schema) err
 		fmt.Fprintf(&b, "- %s：%s → %s\n", gap.Rule, gap.Reason, gap.Action)
 	}
 	if handwrittenDone {
-		b.WriteString("- 上述缺口已由手写四层实现补齐，见「实现导航」与「动作与状态」；生成器仍只负责起始代码，不自动生成业务动作。\n")
+		b.WriteString("- 已定位手写实现与测试文件；各项缺口的关闭状态依据实际验收结果登记。\n")
 	}
 
 	b.WriteString("\n## 生成区与手写区\n\n")
@@ -91,11 +85,7 @@ func backfillCodemap(l Layout, c *contract.Contract, schema contract.Schema) err
 	b.WriteString("无标记且内容不同的文件整批拒绝，避免静默覆盖。`lambo blueprint generate --check` 只比对生成区。\n")
 
 	b.WriteString("\n## 验证边界\n\n")
-	b.WriteString("- 已通过：CLI `go build`/`go vet`/`go test`，后端 `go build`/`go vet`/`go test`，前端 `vue-tsc --noEmit` 与生产构建，契约派生一致性检查与动作单测。\n")
-	if handwrittenDone {
-		b.WriteString("- 已通过（源码级）：状态流转、归属、自审、越部门、并发冲突与普通编辑绕过状态的拒绝行为。\n")
-	}
-	b.WriteString("- 未执行：真实 PostgreSQL 迁移与字典种子、登录态浏览器交互、权限拒绝与流转后刷新验收；源码级构建不能替代数据库与浏览器验收。\n")
+	b.WriteString("- 本次生成校验冻结契约与生成区。业务构建、单元测试、真实数据库事务及登录态浏览器验收需分别执行并留存结果。\n")
 	return os.WriteFile(l.Codemap, []byte(b.String()), 0644)
 }
 
@@ -131,9 +121,9 @@ func collectAnchors(root string, c *contract.Contract, schema contract.Schema) [
 }
 
 // handwrittenAnchors 检测流程契约的手写四层、单测与前端页面是否已落地。
-// 四层与 service 单测齐全才视为「手写业务闭环已实现」，避免把只有生成骨架误报为实现。
+// 仅确认约定目录内有四层源码与测试入口，执行结论须由实际运行结果提供。
 func handwrittenAnchors(root string, c *contract.Contract) ([]string, bool) {
-	if len(c.Actions) == 0 {
+	if len(c.Actions) == 0 && len(c.TransactionRules) == 0 {
 		return nil, false
 	}
 	base := snakeName(c.Name)

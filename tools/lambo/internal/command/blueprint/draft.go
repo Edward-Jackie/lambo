@@ -29,16 +29,16 @@ const draftTemplate = `# {{ .Contract.Title }} — 设计草图
 - 业务说明：{{ .Contract.Description }}
 - 接口路径：` + "`{{ .Contract.API }}`" + `，权限前缀 ` + "`{{ .Contract.Permission }}`" + `，主键类型 ` + "`{{ .Contract.IDType }}`" + `
 {{ if .Contract.DataScope.Rule }}
-- 数据范围：{{ .Contract.DataScope.Rule }}（归属字段 ` + "`{{ .Contract.DataScope.OwnerField }}{{ .Contract.DataScope.DeptField }}`" + `），由后端执行，不依赖前端隐藏。
+- 数据范围：{{ .Contract.DataScope.Rule }}（归属字段 ` + "`{{ .Contract.DataScope.OwnerField }}、{{ .Contract.DataScope.DeptField }}`" + `），由后端执行，不依赖前端隐藏。
 {{ end }}
 ## 2. 角色与入口
 
-| 角色 | 入口 | 可执行的动作 |
-| --- | --- | --- |
-| 业务操作员 | ` + "`{{ .Contract.API }}`" + ` | 新增、查询、详情、编辑、删除{{ range .Contract.Actions }}、{{ .Label }}{{ end }} |
-| 审核/管理角色 | 动作接口 | {{ if .Contract.Actions }}{{ range .Contract.Actions }}{{ .Label }}（{{ .Name }}）、{{ end }}{{ else }}不适用（普通 CRUD）{{ end }} |
-| 系统 | 会话与权限 | 逐请求校验启用状态、角色、权限码与数据范围 |
-
+{{ if .Contract.Page }}菜单：{{ .Contract.Page.Path }}（{{ .Contract.Page.RouteName }}），组件 {{ .Contract.Page.Component }}。{{ if .Contract.Page.Modules }}参与模块：{{ range .Contract.Page.Modules }}{{ . }} {{ end }}。{{ end }}
+{{ end }}{{ if .Contract.AccessRules }}| 角色 | 入口 | 权限码 | 用途 | 数据范围 | 允许场景 | 拒绝场景 |
+| --- | --- | --- | --- | --- | --- | --- |
+{{ range .Contract.AccessRules }}| {{ .Role }} | {{ .Entry }} | {{ .Permission }} | {{ if eq .Mode "execute" }}执行业务{{ else }}委派授权{{ end }} | {{ .Scope }} | {{ .AllowScenario }} | {{ .DenyScenario }} |
+{{ end }}{{ else }}契约尚未登记角色权限矩阵。开发前由业务负责人确认角色、入口、权限码、数据范围、委派边界及正反验收场景。
+{{ end }}
 ## 3. Domain 契约：字段
 
 | 字段 | 中文含义 | 类型 | 枚举引用 | 必填 | 查询 | 只读 | 修改策略 | 说明 |
@@ -63,12 +63,17 @@ const draftTemplate = `# {{ .Contract.Title }} — 设计草图
 
 {{ if .Contract.Actions }}| 动作 | 中文 | 源状态 | 目标状态 | 权限码 | 数据范围 | 前置条件 | 幂等/事务 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-{{ range .Contract.Actions }}| ` + "`{{ .Name }}`" + ` | {{ .Label }} | {{ range .From }}` + "`{{ . }}`" + ` {{ end }}| ` + "`{{ .To }}`" + ` | ` + "`{{ .Permission }}`" + ` | {{ .Scope }} | {{ .Guard }} | {{ if .Idempotent }}幂等{{ else }}非幂等{{ end }}/{{ if .Transactions }}事务{{ else }}未声明{{ end }} |
+{{ range .Contract.Actions }}| ` + "`{{ .Name }}`" + ` | {{ .Label }} | {{ range .From }}` + "`{{ . }}`" + ` {{ end }}| ` + "`{{ .TargetDescription }}`" + ` | ` + "`{{ .Permission }}`" + ` | {{ .Scope }} | {{ .Guard }} | {{ if .Idempotent }}幂等{{ else }}非幂等{{ end }}/{{ if .Transactions }}事务{{ else }}未声明{{ end }} |
 {{ end }}
-**失败结果**：{{ range .Contract.Actions }}{{ if .Failure }}{{ .Label }} — {{ .Failure }}；{{ end }}{{ end }}重复操作、并发冲突与越权由后端动作统一拒绝，前端条件仅用于交互提示。
+**失败结果**：{{ range .Contract.Actions }}{{ if .Failure }}{{ .Label }} — {{ .Failure }}；{{ end }}{{ end }}重复操作、并发冲突与越权的处理须在后端实现，前端条件仅用于交互提示。
 
-{{ else }}状态流转**不适用**：本实体为普通 CRUD，无关键状态；不为凑维度虚构状态机。{{ end }}
+{{ else }}状态流转**不适用**：本实体无独立状态动作。{{ if .Contract.TransactionRules }}跨记录写入需按下列事务规则手写。{{ end }}{{ end }}
 
+{{ if .Contract.Workflow }}创建分支：{{ range .Contract.Workflow.Initial }}{{ .When }} → {{ .To }}；{{ end }}
+{{ if .Contract.Workflow.Terminals }}本轮终态：{{ range .Contract.Workflow.Terminals }}{{ . }} {{ end }}。{{ range .Contract.Actions }}{{ if .Reopens }}从终态重新开始的动作：{{ .Name }}。{{ end }}{{ end }}{{ end }}
+{{ end }}{{ range .Contract.TransactionRules }}- 跨记录事务 {{ .Name }}：参与对象 {{ range .Participants }}{{ . }} {{ end }}；动作 {{ range .Actions }}{{ . }} {{ end }}；提交不变量：{{ .Invariant }}。
+{{ end }}{{ range .Contract.ConcurrencyScenarios }}- 待执行并发验收「{{ .Name }}」：{{ .Concurrent.Setup }}；同一争用点并行执行 {{ range .Concurrent.Actions }}{{ . }} {{ end }}；提交后观察：{{ .Expect }}。
+{{ end }}
 ## 6. 前后端接口与交互
 
 - 列表 ` + "`GET {{ .Contract.API }}`" + `：分页、多条件查询、按 ID 倒序；响应 ` + "`{ items, total }`" + `。
@@ -147,7 +152,7 @@ const codemapTemplate = `# {{ .Contract.Title }} — Codemap
 {{ end }}
 ## 动作与状态
 
-{{ if .Contract.Actions }}{{ range .Contract.Actions }}- ` + "`{{ .Name }}`" + `：{{ range .From }}{{ . }} → {{ end }}{{ .To }}；源码锚点待回填；验证范围：成功路径 + 非法状态 + 越权 + 重复/并发。
+{{ if .Contract.Actions }}{{ range .Contract.Actions }}- ` + "`{{ .Name }}`" + `：{{ range .From }}{{ . }} → {{ end }}{{ .TargetDescription }}；源码锚点待回填；验证范围：成功路径 + 非法状态 + 越权 + 重复/并发。
 {{ end }}{{ else }}不适用（普通 CRUD）。{{ end }}
 
 ## 生成记录

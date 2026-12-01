@@ -58,7 +58,7 @@ func (c *Contract) Review() Audit {
 	for _, s := range c.Scenarios {
 		if s.Kind == "success" {
 			success++
-		} else {
+		} else if s.Kind == "failure" {
 			failure++
 		}
 		if s.Rule != "" {
@@ -80,6 +80,20 @@ func (c *Contract) Review() Audit {
 				add("REQ_ACTION_COVERAGE", false, "动作 %s 没有直接关联的验收场景，建议补充可观察结果", a.Name)
 			}
 		}
+	}
+
+	for _, tx := range c.TransactionRules {
+		covered := false
+		for _, scenario := range c.ConcurrencyScenarios() {
+			if scenario.Concurrent != nil && scenario.Concurrent.Transaction == tx.Name {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			add("TX_CONCURRENCY", true, "跨记录事务 %s 缺少关联的并发验收场景", tx.Name)
+		}
+		audit.Coverage.Requirement = append(audit.Coverage.Requirement, "事务 "+tx.Name+" 的提交条件："+tx.Invariant)
 	}
 
 	// 2. 领域与数据一致性：只读、敏感、动作专属字段不进入通用可编辑提交体。
@@ -117,7 +131,7 @@ func (c *Contract) Review() Audit {
 	} else if len(c.Actions) > 0 {
 		add("STATE_ENUM", true, "存在动作但找不到承载状态的状态枚举")
 	} else {
-		audit.Coverage.StateFlow = append(audit.Coverage.StateFlow, "状态流转不适用：普通 CRUD 实体")
+		audit.Coverage.StateFlow = append(audit.Coverage.StateFlow, "状态流转不适用：未声明状态动作")
 	}
 
 	// 4. 前后端闭合：权限码、查询字段、数据范围与刷新规则。
@@ -173,55 +187,77 @@ func (c *Contract) Review() Audit {
 
 // StateFlowCheck 检查状态机的初始状态、终止状态、无合法入口与缺失分支。
 func (c *Contract) StateFlowCheck(audit *Audit, state *EnumDef, add func(string, bool, string, ...interface{})) {
-	entered := map[string]bool{}
-	leaving := map[string]bool{}
-	initial := ""
-	for _, f := range c.Fields {
-		if f.Enum == state.Name && f.Default != nil {
-			if m, ok := state.MemberByValue(f.Default); ok {
-				initial = m.Key
+	var initial, terminal []string
+	if c.Workflow != nil {
+		for _, branch := range c.Workflow.Initial {
+			initial = append(initial, branch.To)
+		}
+		terminal = append(terminal, c.Workflow.Terminals...)
+	} else {
+		for _, field := range c.Fields {
+			if field.Enum == state.Name && field.Default != nil {
+				if member, ok := state.MemberByValue(field.Default); ok {
+					initial = []string{member.Key}
+				}
 			}
 		}
 	}
-	for _, a := range c.Actions {
-		entered[a.To] = true
-		for _, from := range a.From {
-			leaving[from] = true
+	outgoing, incoming := map[string][]string{}, map[string][]string{}
+	for _, action := range c.Actions {
+		for _, from := range action.From {
+			for _, to := range action.Targets() {
+				outgoing[from] = append(outgoing[from], to)
+				incoming[to] = append(incoming[to], from)
+			}
 		}
 	}
-	keys := make([]string, 0, len(state.Members))
-	for _, m := range state.Members {
-		keys = append(keys, m.Key)
+	if len(terminal) == 0 {
+		for _, member := range state.Members {
+			if len(outgoing[member.Key]) == 0 {
+				terminal = append(terminal, member.Key)
+			}
+		}
+		sort.Strings(terminal)
 	}
-	sort.Strings(keys)
-	if initial == "" {
-		add("STATE_INITIAL", true, "状态枚举 %s 缺少初始状态（字段默认值）", state.Name)
+	if len(initial) == 0 {
+		add("STATE_INITIAL", true, "状态枚举 %s 缺少创建入口或字段默认值", state.Name)
 	} else {
-		audit.Coverage.StateFlow = append(audit.Coverage.StateFlow, "初始状态："+initial)
-	}
-	for _, key := range keys {
-		if key == initial {
-			continue
-		}
-		if !entered[key] {
-			add("STATE_NO_ENTRY", true, "状态 %s 没有任何合法入口，检查动作定义", key)
-		}
-	}
-	terminal := []string{}
-	for _, key := range keys {
-		if !leaving[key] {
-			terminal = append(terminal, key)
-		}
+		audit.Coverage.StateFlow = append(audit.Coverage.StateFlow, "初始状态："+strings.Join(initial, "、"))
 	}
 	audit.Coverage.StateFlow = append(audit.Coverage.StateFlow, "终止状态："+strings.Join(terminal, "、"))
-	if len(terminal) == 0 && len(keys) > 1 {
+	if len(terminal) == 0 && len(state.Members) > 1 {
 		add("STATE_NO_TERMINAL", true, "状态机没有终止状态，流程无法收敛")
+	}
+	reachable := reachableStates(initial, outgoing)
+	canFinish := reachableStates(terminal, incoming)
+	for _, member := range state.Members {
+		if len(initial) > 0 && !reachable[member.Key] {
+			add("STATE_NO_ENTRY", true, "从任何创建入口均无法到达状态 %s", member.Key)
+		}
+		if len(terminal) > 0 && !canFinish[member.Key] {
+			add("STATE_NO_EXIT", true, "状态 %s 无法到达任何终态", member.Key)
+		}
 	}
 	for _, a := range c.Actions {
 		if !a.Idempotent {
 			add("STATE_IDEMPOTENT", false, "动作 %s 未声明重复请求处理策略，建议明确幂等或冲突反馈", a.Name)
 		}
 	}
+}
+
+func reachableStates(starts []string, edges map[string][]string) map[string]bool {
+	seen := map[string]bool{}
+	queue := append([]string(nil), starts...)
+	for len(queue) > 0 {
+		key := queue[0]
+		queue = queue[1:]
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		queue = append(queue, edges[key]...)
+	}
+	return seen
 }
 
 // Gaps 列出当前生成器无法承载、必须手写或后续改造的规则，避免静默降级成普通 CRUD。
@@ -234,6 +270,10 @@ func (c *Contract) Gaps() []Gap {
 			Action: "在 service 手写动作方法，后端同时校验当前状态、权限与数据范围",
 		})
 	}
+	for _, tx := range c.TransactionRules {
+		gaps = append(gaps, Gap{Rule: "跨记录事务 " + tx.Name, Reason: tx.Invariant,
+			Action: "在同一事务内处理 " + strings.Join(tx.Participants, "、") + "，以独立并发请求实测提交结果并保留证据"})
+	}
 	for _, f := range c.Fields {
 		if f.Unique {
 			gaps = append(gaps, Gap{Rule: "字段唯一约束 " + f.Name, Reason: "生成器不推导唯一索引", Action: "在模型与迁移中补唯一索引"})
@@ -242,7 +282,7 @@ func (c *Contract) Gaps() []Gap {
 			gaps = append(gaps, Gap{Rule: "业务类型 " + f.Name + ":" + f.BusinessType, Reason: "生成器只支持 string/number/boolean 基础类型", Action: "在领域层补精度、格式与转换逻辑"})
 		}
 	}
-	if c.DataScope.Rule != "" {
+	if c.DataScope.Rule != "" && (len(c.Actions) > 0 || len(c.TransactionRules) > 0) {
 		gaps = append(gaps, Gap{Rule: "数据范围 " + c.DataScope.Rule, Reason: "生成器不生成行级范围过滤", Action: "在 repository 列表与动作查询中应用后端范围条件"})
 	}
 	for _, f := range c.Fields {

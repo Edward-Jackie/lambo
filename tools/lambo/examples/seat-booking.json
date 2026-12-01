@@ -1,0 +1,33 @@
+{
+  "version": "1.0.0", "name": "seat-booking", "domain": "business", "title": "席位预约",
+  "description": "席位有限，首约或取消后重新申请时依据实时余量分配；取消释放席位时递补队首。",
+  "api": "/api/seat-bookings", "permission": "seat:booking", "idType": "number",
+  "fields": [
+    {"name":"poolId","label":"席位池","type":"number","required":true},
+    {"name":"status","label":"预约状态","type":"enum","enum":"BookingStatus","required":true,"readOnly":true,"modifyPolicy":"action"}
+  ],
+  "enums": [{
+    "name":"BookingStatus","storageType":"string","description":"一次预约的当前结果","field":"status",
+    "members":[{"key":"Confirmed","value":"confirmed","label":"已确认"},{"key":"Waiting","value":"waiting","label":"候补"},{"key":"Cancelled","value":"cancelled","label":"已取消"}]
+  }],
+  "workflow": {
+    "stateEnum":"BookingStatus",
+    "initial":[{"to":"Confirmed","when":"提交时仍有可用席位"},{"to":"Waiting","when":"席位已满且允许候补"}],
+    "terminals":["Cancelled"]
+  },
+  "actions":[
+    {"name":"cancel","label":"取消","stateEnum":"BookingStatus","from":["Confirmed","Waiting"],"to":"Cancelled","permission":"seat:booking:cancel","scope":"owner","guard":"本人预约仍有效","idempotent":true,"transactions":true},
+    {"name":"rebook","label":"重新预约","stateEnum":"BookingStatus","from":["Cancelled"],"outcomes":[{"to":"Confirmed","when":"存在余量"},{"to":"Waiting","when":"余量为零且可候补"}],"reopens":true,"permission":"seat:booking:rebook","scope":"owner","guard":"本人上一次预约已取消，当前仍在预约时间内","idempotent":true,"transactions":true},
+    {"name":"promote","label":"递补","stateEnum":"BookingStatus","from":["Waiting"],"to":"Confirmed","permission":"seat:booking:promote","scope":"pool","guard":"释放席位时按候补顺序选中队首","idempotent":true,"transactions":true}
+  ],
+  "accessRules":[{"role":"会员","entry":"我的预约 / 重新预约","permission":"seat:booking:rebook","mode":"execute","scope":"本人已取消的预约","allowScenario":"取消后重新申请","denyScenario":"重约他人预约被拒"}],
+  "transactionRules":[{"name":"last-seat","participants":["seat-pool","booking","wait-queue"],"actions":["@create","cancel","promote","rebook"],"invariant":"确认人数不超过容量，释放席位与队首递补在同一事务提交。"}],
+  "scenarios":[
+    {"name":"尚有席位时成功确认","kind":"success","rule":"@create","expect":"记录状态为已确认，确认数增加一"},
+    {"name":"取消后重新申请","kind":"success","rule":"rebook","expect":"已有记录根据现存余量进入确认或候补"},
+    {"name":"释放席位时递补","kind":"success","rule":"cancel","expect":"名额释放，仍有效的队首候补变为确认"},
+    {"name":"非队首无法递补","kind":"failure","rule":"promote","expect":"拒绝操作，队列及占用数量保持原值"},
+    {"name":"两个请求争抢最后一席","kind":"concurrency","concurrent":{"transaction":"last-seat","setup":"容量为一、尚无预约，两个不同账号同时提交首约","actions":["@create","@create"]},"expect":"独立事务均结束后，查询得到一条确认和一条候补；可用余量为零。"},
+    {"name":"重约他人预约被拒","kind":"failure","rule":"rebook","expect":"会员使用另一会员的已取消预约提交重新预约，接口拒绝；原记录、席位余量与候补队列保持不变。"}
+  ]
+}

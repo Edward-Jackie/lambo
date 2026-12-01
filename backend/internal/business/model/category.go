@@ -30,7 +30,10 @@ type Category struct {
 	// 排序
 	Sort float64 `json:"sort" gorm:"column:sort;not null"`
 	// 备注
-	Remark    *string   `json:"remark,omitempty" gorm:"column:remark;size:500"`
+	Remark *string `json:"remark,omitempty" gorm:"column:remark;size:500"`
+	// 历史未登记归属的行保留空值，新行由服务端写入。
+	CreatedBy *uint64   `json:"-" gorm:"column:created_by;index"`
+	DeptID    *uint64   `json:"-" gorm:"column:dept_id;index"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }

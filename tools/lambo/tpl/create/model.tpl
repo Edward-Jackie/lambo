@@ -25,6 +25,9 @@ type {{.StructName}} struct {
  ID {{.IDGoType}} `json:"id" gorm:"primaryKey{{if eq .IDType "string"}};size:128{{end}}"`
 {{range .Fields}} // {{.Comment}}
  {{.GoName}} {{if not .Required}}*{{end}}{{.GoType}} `json:"{{.Name}}{{if not .Required}},omitempty{{end}}" gorm:"column:{{.ColumnName}}{{if .Required}};not null{{end}}{{if .MaxLength}};size:{{.MaxLength}}{{end}}{{if .Search}};index{{end}}"`
+{{end}}{{if .DataScope}} // 历史未登记归属的行保留空值，新行由服务端写入。
+ CreatedBy *uint64 `json:"-" gorm:"column:created_by;index"`
+ DeptID *uint64 `json:"-" gorm:"column:dept_id;index"`
 {{end}} CreatedAt time.Time `json:"createdAt"`
  UpdatedAt time.Time `json:"updatedAt"`
 }

@@ -3,9 +3,9 @@
 -- 后端只读取菜单定义，由 IAM 校验后落库；下方 SQL 用于预览。
 -- 执行方式：lambo db seed {{.Name}}
 {{- $marker := printf "menu-seed:%s:%s" .Domain .Name }}
-{{- $path := printf "/business/%s" .Name }}
-{{- $route := printf "Business%s" .StructName }}
-{{- $component := printf "/business/%s/index" .Name }}
+{{- $path := .MenuPage.Path }}
+{{- $route := .MenuPage.RouteName }}
+{{- $component := .MenuPage.Component }}
 {{- $query := printf "%s:query" .Permission }}
 {{- $create := printf "%s:create" .Permission }}
 {{- $update := printf "%s:update" .Permission }}
@@ -17,6 +17,8 @@ BEGIN
 END;
 $seed$;
 
+{{if .Page}}-- 页面入口与组件取自上方定义，实际按钮由该组件的 Wire 权限目录决定。
+{{else -}}
 WITH applied AS (
     INSERT INTO lambo_iam_migrations (key)
     VALUES ('menu-seed-v3:' || md5({{sql $marker}}))
@@ -50,3 +52,4 @@ WITH applied AS (
     RETURNING role_id
 )
 SELECT count(*) FROM granted;
+{{- end}}

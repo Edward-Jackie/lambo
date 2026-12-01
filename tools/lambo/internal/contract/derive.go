@@ -11,20 +11,25 @@ import (
 // Schema 是 Domain 契约的生成投影：只表达代码类型、字段配置、枚举引用与生成目标，
 // 不自行发明业务规则。它与契约版本互相引用，供生成器与 Codemap 消费。
 type Schema struct {
-	ContractVersion string        `json:"contractVersion"`
-	ContractHash    string        `json:"contractHash"`
-	Name            string        `json:"name"`
-	Domain          string        `json:"domain"`
-	Title           string        `json:"title"`
-	API             string        `json:"api"`
-	Permission      string        `json:"permission"`
-	IDType          string        `json:"idType"`
-	Fields          []SchemaField `json:"fields"`
-	Enums           []SchemaEnum  `json:"enums"`
-	Actions         []ActionDef   `json:"actions"`
-	DataScope       DataScopeDef  `json:"dataScope"`
-	Gaps            []Gap         `json:"gaps"`
-	Targets         []string      `json:"targets"`
+	AccessRules          []AccessRule      `json:"accessRules,omitempty"`
+	Page                 *PageDef          `json:"page,omitempty"`
+	Workflow             *WorkflowDef      `json:"workflow,omitempty"`
+	TransactionRules     []TransactionRule `json:"transactionRules,omitempty"`
+	ConcurrencyScenarios []ScenarioDef     `json:"concurrencyScenarios,omitempty"`
+	ContractVersion      string            `json:"contractVersion"`
+	ContractHash         string            `json:"contractHash"`
+	Name                 string            `json:"name"`
+	Domain               string            `json:"domain"`
+	Title                string            `json:"title"`
+	API                  string            `json:"api"`
+	Permission           string            `json:"permission"`
+	IDType               string            `json:"idType"`
+	Fields               []SchemaField     `json:"fields"`
+	Enums                []SchemaEnum      `json:"enums"`
+	Actions              []ActionDef       `json:"actions"`
+	DataScope            DataScopeDef      `json:"dataScope"`
+	Gaps                 []Gap             `json:"gaps"`
+	Targets              []string          `json:"targets"`
 }
 
 // SchemaField 是生成器可直接消费的字段定义。
@@ -76,6 +81,9 @@ func (c *Contract) Hash() string {
 func (c *Contract) Derive() Schema {
 	enums := c.EnumMap()
 	schema := Schema{
+		AccessRules: c.AccessRules,
+		Page:        c.Page,
+		Workflow:    c.Workflow, TransactionRules: c.TransactionRules, ConcurrencyScenarios: c.ConcurrencyScenarios(),
 		ContractVersion: c.Version,
 		ContractHash:    c.Hash(),
 		Name:            c.Name,
@@ -95,8 +103,28 @@ func (c *Contract) Derive() Schema {
 			"backend/internal/" + c.Domain + "/seed/" + snake(c.Name) + ".sql",
 			"backend/internal/" + c.Domain + "/enum/" + snake(c.Name) + "_enum.go",
 			"frontend/apps/web-ele/src/api/business/" + c.Name + ".ts",
-			"frontend/apps/web-ele/src/views/business/" + c.Name + "/data.ts",
 		},
+	}
+	advanced := len(c.TransactionRules) > 0 || c.Workflow != nil || c.HasConditionalActions()
+	if advanced {
+		// 涉及跨记录事务时不发布通用写接口，只列出本次能够真正生成的文件。
+		model := "backend/internal/" + c.Domain + "/model/" + snake(c.Name)
+		schema.Targets = []string{model + "_contract.go"}
+		if len(c.Enums) > 0 {
+			schema.Targets = append(schema.Targets, model+"_enum.go", "frontend/apps/web-ele/src/views/business/"+c.Name+"/dict.ts",
+				"backend/internal/"+c.Domain+"/seed/"+snake(c.Name)+"_dict.sql")
+		}
+	}
+	if c.Page != nil {
+		if advanced {
+			schema.Targets = append(schema.Targets, "backend/internal/"+c.Domain+"/seed/"+snake(c.Name)+".sql")
+		}
+		schema.Targets = append(schema.Targets, c.Page.ViewFile(), "frontend/apps/web-ele/src/router/routes/modules/business/"+c.Name+".ts")
+		for _, name := range c.Page.Modules {
+			schema.Targets = append(schema.Targets, "docs/contracts/"+name+".json")
+		}
+	} else if !advanced {
+		schema.Targets = append(schema.Targets, "frontend/apps/web-ele/src/views/business/"+c.Name+"/data.ts")
 	}
 	for _, e := range c.Enums {
 		members := append([]EnumMember(nil), e.Members...)

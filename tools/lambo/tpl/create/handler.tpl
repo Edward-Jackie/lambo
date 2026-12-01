@@ -19,7 +19,7 @@ import (
 // {{.StructName}}MenuRegistration 提供 IAM 校验和后台管理所需的模块元数据。
 func {{.StructName}}MenuRegistration() {{if eq .Domain "business"}}sysmodel{{else}}model{{end}}.MenuRegistration {
  return {{if eq .Domain "business"}}sysmodel{{else}}model{{end}}.MenuRegistration{
-  Component: {{json (printf "/business/%s/index" .Name)}},
+  Component: {{json .MenuPage.Component}},
   Title: {{json .Title}},
   Permissions: map[string]string{
    {{.StructName}}PermissionQuery: {{json (printf "查询%s" .Title)}},
@@ -155,7 +155,8 @@ func (h *{{.StructName}}Handler) handle{{.StructName}}Error(ctx *gin.Context, er
  var limit *http.MaxBytesError
  switch {
  case errors.As(err, &limit): resp.HandleError(ctx, http.StatusRequestEntityTooLarge, 1, "请求体过大", nil)
- case errors.Is(err, model.Err{{.StructName}}Invalid): resp.HandleError(ctx, http.StatusBadRequest, 1, err.Error(), nil)
+{{if .DataScope}} case errors.Is(err, {{if eq .Domain "business"}}sysmodel{{else}}model{{end}}.ErrIAMForbidden): resp.HandleError(ctx, http.StatusForbidden, 1, "无权操作该数据", nil)
+{{end}} case errors.Is(err, model.Err{{.StructName}}Invalid): resp.HandleError(ctx, http.StatusBadRequest, 1, err.Error(), nil)
  case errors.Is(err, model.Err{{.StructName}}NotFound): resp.HandleError(ctx, http.StatusNotFound, 1, "记录不存在", nil)
  default:
   h.logger.WithContext(ctx).Error("业务接口失败", zap.String("resource", {{json .Name}}), zap.String("method", ctx.Request.Method), zap.Error(err))

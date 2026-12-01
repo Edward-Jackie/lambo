@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf16"
 )
@@ -18,20 +19,24 @@ import (
 // Contract 覆盖 plan.md 12.2 的必要维度：标识与版本、领域边界、字段、枚举、动作与状态、
 // 前后端接口、数据范围与验收场景。普通 CRUD 可不定义动作，标记为「不适用」。
 type Contract struct {
-	Version     string        `json:"version"`
-	Name        string        `json:"name"`
-	Domain      string        `json:"domain"`
-	Title       string        `json:"title"`
-	Description string        `json:"description"`
-	API         string        `json:"api"`
-	Permission  string        `json:"permission"`
-	IDType      string        `json:"idType"`
-	DataScope   DataScopeDef  `json:"dataScope,omitempty"`
-	Requirement string        `json:"requirement,omitempty"`
-	Enums       []EnumDef     `json:"enums,omitempty"`
-	Fields      []FieldDef    `json:"fields"`
-	Actions     []ActionDef   `json:"actions,omitempty"`
-	Scenarios   []ScenarioDef `json:"scenarios"`
+	AccessRules      []AccessRule      `json:"accessRules,omitempty"`
+	Page             *PageDef          `json:"page,omitempty"`
+	Workflow         *WorkflowDef      `json:"workflow,omitempty"`
+	TransactionRules []TransactionRule `json:"transactionRules,omitempty"`
+	Version          string            `json:"version"`
+	Name             string            `json:"name"`
+	Domain           string            `json:"domain"`
+	Title            string            `json:"title"`
+	Description      string            `json:"description"`
+	API              string            `json:"api"`
+	Permission       string            `json:"permission"`
+	IDType           string            `json:"idType"`
+	DataScope        DataScopeDef      `json:"dataScope,omitempty"`
+	Requirement      string            `json:"requirement,omitempty"`
+	Enums            []EnumDef         `json:"enums,omitempty"`
+	Fields           []FieldDef        `json:"fields"`
+	Actions          []ActionDef       `json:"actions,omitempty"`
+	Scenarios        []ScenarioDef     `json:"scenarios"`
 }
 
 // DataScopeDef 声明数据归属维度，供后端行级范围过滤与审批归属判断使用。
@@ -82,26 +87,29 @@ type FieldDef struct {
 // ActionDef 表达「谁在什么源状态下，通过什么条件执行什么动作，进入什么目标状态」。
 // 关键状态只能通过动作接口变更，普通编辑不能绕过。
 type ActionDef struct {
-	Name         string   `json:"name"`
-	Label        string   `json:"label"`
-	From         []string `json:"from"`
-	To           string   `json:"to"`
-	StateEnum    string   `json:"stateEnum"`
-	Permission   string   `json:"permission"`
-	Guard        string   `json:"guard,omitempty"`
-	Scope        string   `json:"scope,omitempty"`
-	Idempotent   bool     `json:"idempotent,omitempty"`
-	SideEffects  string   `json:"sideEffects,omitempty"`
-	Failure      string   `json:"failure,omitempty"`
-	Transactions bool     `json:"transactions,omitempty"`
+	Outcomes     []StateOutcome `json:"outcomes,omitempty"`
+	Reopens      bool           `json:"reopens,omitempty"`
+	Name         string         `json:"name"`
+	Label        string         `json:"label"`
+	From         []string       `json:"from"`
+	To           string         `json:"to,omitempty"`
+	StateEnum    string         `json:"stateEnum"`
+	Permission   string         `json:"permission"`
+	Guard        string         `json:"guard,omitempty"`
+	Scope        string         `json:"scope,omitempty"`
+	Idempotent   bool           `json:"idempotent,omitempty"`
+	SideEffects  string         `json:"sideEffects,omitempty"`
+	Failure      string         `json:"failure,omitempty"`
+	Transactions bool           `json:"transactions,omitempty"`
 }
 
 // ScenarioDef 是验收场景；每条场景有可观察结果并关联对应规则。
 type ScenarioDef struct {
-	Name   string `json:"name"`
-	Kind   string `json:"kind"` // success / failure
-	Rule   string `json:"rule,omitempty"`
-	Expect string `json:"expect"`
+	Concurrent *ConcurrentCase `json:"concurrent,omitempty"`
+	Name       string          `json:"name"`
+	Kind       string          `json:"kind"` // success / failure
+	Rule       string          `json:"rule,omitempty"`
+	Expect     string          `json:"expect"`
 }
 
 var (
@@ -172,6 +180,14 @@ func (c *Contract) Validate() error {
 	if c.IDType != "number" && c.IDType != "string" {
 		return fmt.Errorf("idType 只支持 number 或 string")
 	}
+	if len(c.Actions) == 0 && len(c.TransactionRules) == 0 {
+		if err := c.validateCRUDScope(); err != nil {
+			return err
+		}
+	}
+	if err := c.Page.Validate(c.Name); err != nil {
+		return err
+	}
 	if len(c.Fields) == 0 {
 		return fmt.Errorf("至少需要一个业务字段")
 	}
@@ -187,10 +203,13 @@ func (c *Contract) Validate() error {
 	if err := c.validateActions(); err != nil {
 		return err
 	}
+	if err := c.validateWorkflow(); err != nil {
+		return err
+	}
 	if err := c.validateScenarios(); err != nil {
 		return err
 	}
-	return nil
+	return c.validateAccessRules()
 }
 
 func (c *Contract) validateEnums() error {
@@ -341,11 +360,18 @@ func (c *Contract) validateActions() error {
 				return fmt.Errorf("动作 %s 的源状态 %q 不在枚举 %s 中", a.Name, from, a.StateEnum)
 			}
 		}
-		if !e.HasKey(a.To) {
+		if len(a.Outcomes) > 0 {
+			if a.To != "" || len(a.Outcomes) < 2 {
+				return fmt.Errorf("动作 %s 的条件分支至少两条，不能同时指定固定目标 to", a.Name)
+			}
+			if err := validateOutcomes(a.Name, e, a.Outcomes); err != nil {
+				return err
+			}
+		} else if !e.HasKey(a.To) {
 			return fmt.Errorf("动作 %s 的目标状态 %q 不在枚举 %s 中", a.Name, a.To, a.StateEnum)
 		}
 		for _, from := range a.From {
-			if from == a.To {
+			if slices.Contains(a.Targets(), from) {
 				return fmt.Errorf("动作 %s 的源状态与目标状态相同", a.Name)
 			}
 		}
@@ -370,13 +396,20 @@ func (c *Contract) validateScenarios() error {
 		if strings.TrimSpace(s.Expect) == "" {
 			return fmt.Errorf("验收场景 %s 缺少可观察结果", s.Name)
 		}
+		if s.Concurrent != nil && s.Kind != "concurrency" {
+			return fmt.Errorf("场景 %s 的 concurrent 只能用于 concurrency", s.Name)
+		}
 		switch s.Kind {
+		case "concurrency":
+			if err := c.validateConcurrentCase(s); err != nil {
+				return err
+			}
 		case "success":
 			hasSuccess = true
 		case "failure":
 			hasFailure = true
 		default:
-			return fmt.Errorf("验收场景 %s 的 kind 只支持 success 或 failure", s.Name)
+			return fmt.Errorf("验收场景 %s 的 kind 只支持 success、failure 或 concurrency", s.Name)
 		}
 	}
 	if !hasSuccess {

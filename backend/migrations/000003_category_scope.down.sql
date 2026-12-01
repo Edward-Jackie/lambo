@@ -1,0 +1,1 @@
+ALTER TABLE category DROP COLUMN IF EXISTS dept_id, DROP COLUMN IF EXISTS created_by;

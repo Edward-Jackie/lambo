@@ -13,6 +13,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/Edward-Jackie/lambo/tools/lambo/internal/contract"
 	"github.com/Edward-Jackie/lambo/tools/lambo/tpl"
 )
 
@@ -25,7 +26,10 @@ type outputFile struct {
 func checkRouteName(root string, spec Spec) error {
 	base := filepath.Join(root, "frontend/apps/web-ele/src/router/routes/modules")
 	target := filepath.Join(base, "business", spec.Name+".ts")
-	pattern := regexp.MustCompile(`\bname\s*:\s*['"]Business` + regexp.QuoteMeta(spec.StructName()) + `['"]`)
+	page := spec.MenuPage()
+	namePattern := regexp.MustCompile(`\bname\s*:\s*['"]` + regexp.QuoteMeta(page.RouteName) + `['"]`)
+	pathPattern := regexp.MustCompile(`\bpath\s*:\s*['"]` + regexp.QuoteMeta(page.Path) + `['"]`)
+	componentPattern := regexp.MustCompile(`['"]#/views` + regexp.QuoteMeta(page.Component) + `\.vue['"]`)
 	return filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
 		if os.IsNotExist(err) {
 			return nil
@@ -40,11 +44,45 @@ func checkRouteName(root string, spec Spec) error {
 		if err != nil {
 			return err
 		}
-		if pattern.Match(data) {
-			return fmt.Errorf("路由名称 Business%s 已由 %s 使用", spec.StructName(), path)
+		if spec.Page != nil && componentPattern.Match(data) {
+			return fmt.Errorf("组合页面组件 %s 已由 %s 登记", page.Component, path)
+		}
+		if namePattern.Match(data) || pathPattern.Match(data) {
+			return fmt.Errorf("路由名称 %s 或路径 %s 已由 %s 使用", page.RouteName, page.Path, path)
 		}
 		return nil
 	})
+}
+
+// checkPageInputs 在生成阶段核对手写组合页及其参与契约。
+func checkPageInputs(root string, spec Spec) error {
+	if err := spec.Page.Validate(spec.Name); err != nil {
+		return err
+	}
+	if spec.Page == nil {
+		return nil
+	}
+	path := spec.Page.ViewFile()
+	if err := safePath(root, path); err != nil {
+		return err
+	}
+	if info, err := os.Stat(filepath.Join(root, path)); err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("组合页面缺少组件 %s", path)
+	}
+	for _, name := range spec.Page.Modules {
+		rel := "docs/contracts/" + name + ".json"
+		if err := safePath(root, rel); err != nil {
+			return err
+		}
+		c, err := contract.Load(filepath.Join(root, rel))
+		if err != nil {
+			return fmt.Errorf("组合页面参与模块 %s：%w", name, err)
+		}
+		if c.Name != name {
+			return fmt.Errorf("组合页面参与契约 %s 的名称为 %s", name, c.Name)
+		}
+	}
+	return nil
 }
 
 func renderFiles(kind string, data templateData) ([]outputFile, error) {
@@ -69,18 +107,16 @@ func renderFiles(kind string, data templateData) ([]outputFile, error) {
 	files := []outputFile{}
 	for _, current := range kinds {
 		paths := [][2]string{}
-		if current == "frontend" {
+		if current == "frontend" || current == "page" {
 			src := "frontend/apps/web-ele/src/"
-			view := src + "views/business/" + data.Name + "/"
-			paths = [][2]string{
-				{"frontend/api.ts.tpl", src + "api/business/" + data.Name + ".ts"},
-				{"frontend/data.ts.tpl", view + "data.ts"},
-				{"frontend/form.vue.tpl", view + "form.vue"},
-				{"frontend/index.vue.tpl", view + "index.vue"},
-				{"frontend/route.ts.tpl", src + "router/routes/modules/business/" + data.Name + ".ts"},
-				// 菜单真源在数据库，页面生成同时产出幂等 SQL，由 lambo db seed 执行。
-				{"create/menu.sql.tpl", "backend/internal/" + data.Domain + "/seed/" + data.SnakeName() + ".sql"},
+			if current == "frontend" {
+				paths = append(paths, [2]string{"frontend/api.ts.tpl", src + "api/business/" + data.Name + ".ts"})
+				if data.Page == nil {
+					view := src + "views/business/" + data.Name + "/"
+					paths = append(paths, [2]string{"frontend/data.ts.tpl", view + "data.ts"}, [2]string{"frontend/form.vue.tpl", view + "form.vue"}, [2]string{"frontend/index.vue.tpl", view + "index.vue"})
+				}
 			}
+			paths = append(paths, [2]string{"frontend/route.ts.tpl", src + "router/routes/modules/business/" + data.Name + ".ts"}, [2]string{"create/menu.sql.tpl", "backend/internal/" + data.Domain + "/seed/" + data.SnakeName() + ".sql"})
 		} else {
 			paths = [][2]string{{"create/" + current + ".tpl", "backend/internal/" + data.Domain + "/" + current + "/" + data.SnakeName() + ".go"}}
 		}
