@@ -5,9 +5,10 @@
 本目录是「AI 快速开发脚手架」的设计态产物。业务流程固定为：
 
 ```text
-需求与验收场景
+需求分析、功能规划、展示形式与验收场景
   → Domain 契约（docs/contracts/<名称>.json，唯一真源）
   → lambo blueprint draft     出草图 + Schema 草稿 + Codemap 设计态（不写业务代码）
+  → 用项目技能 diagram-design 根据同版契约与草图绘制开发图，向需求方展示本地 HTML
   → lambo blueprint review    第一次审核，输出阻断项与能力缺口
   → 人工决定要不要生成
   → lambo blueprint freeze    冻结契约，建立可追溯基线
