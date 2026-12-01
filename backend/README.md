@@ -10,6 +10,10 @@
 
 本目录可独立执行 `go build ./...` 和 `go vet ./...`。命令中的 `run` 只在开发者明确需要运行时使用。
 
+## 分页与请求解析
+
+分页列表的模型用 `pagination.Validate` 校验参数，仓储在权限过滤和总数统计后调用 `Scopes(pagination.Scope(page, size))`。默认每页 20 条，最多 100 条。严格 JSON 写接口用 `request.JSONFields` 读取一个对象，再按模块的可写字段解码。数值路径参数用 `request.UintID` 解析。分类模块及生成模板可作为接入示例。分页与数值主键的设计参考 gin-vue-admin 的公开请求模型。[上游请求模型](https://github.com/flipped-aurora/gin-vue-admin/blob/dcac232afb56d17c167840f69864d2765c2ca512/server/model/common/request/common.go#L7-L37)
+
 ## 真实接口运行配置
 
 连接位置为 `config/local.yml` 的 `data.postgres.dsn`，可由 `LAMBO_POSTGRES_DSN` 覆盖；也可通过 `APP_CONF` 指向私有 YAML/JSON 文件。DSN、初始化密码与运行产物不得提交。本机联调配置保存在 Git 忽略的 `tools/lambo/.artifacts/main-service/runtime.json`（权限 0600）；使用独立 PostgreSQL 测试库及非超级用户账号，不接入 Redis。

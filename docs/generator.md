@@ -40,6 +40,7 @@ CLI 是跨前后端的项目开发工具，独立模块为 `github.com/Edward-Ja
 | `title` | 中文页面标题，默认使用名称 |
 | `api` | 静态 REST 路径，默认 `/api/<名称>`；不自动处理单复数 |
 | `permission` | 权限前缀，默认 `business:<名称>` |
+| `parentRouteName` | 可选。填左侧父目录的稳定路由名。业务模块默认 `BusinessWorkspace`，系统模块默认 `SystemTools`。字段定义和蓝图契约均支持。 |
 | `idType` | `number`（默认）或 `string`；大整数 ID 应以字符串传输 |
 | `dataScope` | 普通 CRUD 自动支持 `ownerField: "created_by"` 与 `deptField: "dept_id"` 的组合。归属来自登录会话；特殊归属关系在专用仓储实现。 |
 | `page` | 可选组合页面，指定 `path`、`routeName`、`component` 和协作模块 `modules`。 |
@@ -52,6 +53,10 @@ CLI 是跨前后端的项目开发工具，独立模块为 `github.com/Edward-Ja
 | `fields[].maxLength` | 字符串最大长度 |
 | `fields[].default` | 默认值，需匹配类型和选项；不使用真假值判断替代类型判断 |
 | `fields[].options` | `[{"label":"启用","value":1}]`，类型必须匹配；回显使用同一份选项，未知值保留显示 |
+
+例如要将模块放到“业务管理 → 课程 → 排课”，先在菜单管理创建“课程”目录，并为安装种子的管理员角色授予该目录及其祖先。在排课模块的顶层填写 `"parentRouteName": "CourseDirectory"`，其中 `CourseDirectory` 为“课程”的路由名。安装种子后按业务角色授权。已安装页面需要调整位置时，在菜单管理修改上级。
+
+生成列表使用 `useBusinessGrid`。左上角显示模块标题，右侧显示当前角色可用的主操作，标题下方按字段声明顺序展示筛选。把常用字段排在前面，首屏只显示第一行，其余默认折叠。所有字段均未声明 `search` 时只显示工具栏和列表。
 
 目前不处理关联表、树表、文件上传字段、日期专用控件、远程字典或状态动作生成。选项是静态生成输入；业务枚举、数据库字典迁移和动态字典获取仍属 P2。数字字段按普通 JS 数字/Go `float64` 生成，不适合金额或高精度编号，定义阶段应选择字符串并补充对应业务类型。
 
