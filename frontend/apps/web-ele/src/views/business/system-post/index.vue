@@ -8,7 +8,7 @@ import { Plus } from '@vben/icons';
 
 import { ElButton, ElMessage, ElMessageBox } from 'element-plus';
 
-import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { useBusinessGrid } from '#/adapter/vxe-table';
 import {
   deleteSystemPost,
   getSystemPostList,
@@ -21,7 +21,7 @@ defineOptions({ name: 'BusinessSystemPost' });
 
 const deleting = ref(new Set<SystemPostApi.ID>());
 const [Modal, modalApi] = useVbenModal({ connectedComponent: RecordForm });
-const [Grid, gridApi] = useVbenVxeGrid<SystemPostApi.Row>({
+const [Grid, gridApi] = useBusinessGrid<SystemPostApi.Row>({
   formOptions: {
     schema: getSearchSchema(),
     submitOnChange: false,
@@ -32,7 +32,6 @@ const [Grid, gridApi] = useVbenVxeGrid<SystemPostApi.Row>({
     height: 'auto',
     pagerConfig: { pageSize: 20 },
     rowConfig: { keyField: 'id' },
-    toolbarConfig: { refresh: true, custom: true, zoom: true },
     proxyConfig: {
       ajax: {
         query: async (

@@ -9,7 +9,7 @@ import { useUserStore } from '@vben/stores';
 
 import { ElButton, ElMessage, ElMessageBox, ElTag } from 'element-plus';
 
-import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { useBusinessGrid } from '#/adapter/vxe-table';
 import {
   getLeaveRequestList,
   runLeaveRequestAction,
@@ -49,7 +49,7 @@ const [Modal, modalApi] = useVbenModal({ connectedComponent: RecordForm });
 // 快速切换筛选条件时，只有最后一次请求可以覆盖待办统计，避免旧响应回写。
 let querySequence = 0;
 
-const [Grid, gridApi] = useVbenVxeGrid<LeaveRequestApi.Row>({
+const [Grid, gridApi] = useBusinessGrid<LeaveRequestApi.Row>({
   formOptions: {
     schema: getSearchSchema(),
     submitOnChange: false,
@@ -60,7 +60,6 @@ const [Grid, gridApi] = useVbenVxeGrid<LeaveRequestApi.Row>({
     height: 'auto',
     pagerConfig: { pageSize: 20 },
     rowConfig: { keyField: 'id' },
-    toolbarConfig: { refresh: true, custom: true, zoom: true },
     proxyConfig: {
       ajax: {
         query: async (
@@ -159,12 +158,14 @@ async function onAction(
   <Page auto-content-height>
     <Modal @success="gridApi.query()" />
     <Grid :table-title="title">
-      <template #toolbar-tools>
-        <div class="mr-3 flex items-center gap-4 text-sm">
+      <template #toolbar-actions>
+        <div class="ml-3 flex flex-wrap items-center gap-x-4 text-sm text-muted-foreground">
           <span>待审核：<b>{{ stats.pending }}</b></span>
           <span>我提交的：<b>{{ stats.mine }}</b></span>
           <span>草稿：<b>{{ stats.draft }}</b></span>
         </div>
+      </template>
+      <template #toolbar-tools>
         <ElButton v-access:code="['leave:request:create']" type="primary" @click="openForm('create')">
           <Plus class="mr-1 size-4" />新增申请
         </ElButton>

@@ -8,7 +8,7 @@ import { Plus } from '@vben/icons';
 
 import { ElButton, ElMessage, ElMessageBox } from 'element-plus';
 
-import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { useBusinessGrid } from '#/adapter/vxe-table';
 import { deleteAuditLog, getAuditLogList } from '#/api/business/audit';
 
 import { columns, getSearchSchema, permissions, title } from './data';
@@ -18,14 +18,13 @@ defineOptions({ name: 'BusinessAudit' });
 
 const deleting = ref(new Set<AuditApi.ID>());
 const [Modal, modalApi] = useVbenModal({ connectedComponent: RecordForm });
-const [Grid, gridApi] = useVbenVxeGrid<AuditApi.Row>({
+const [Grid, gridApi] = useBusinessGrid<AuditApi.Row>({
   formOptions: { schema: getSearchSchema(), submitOnChange: false, submitOnEnter: true },
   gridOptions: {
     columns,
     height: 'auto',
     pagerConfig: { pageSize: 20 },
     rowConfig: { keyField: 'id' },
-    toolbarConfig: { refresh: true, custom: true, zoom: true },
     proxyConfig: {
       ajax: {
         query: async (

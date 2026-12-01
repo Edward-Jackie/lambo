@@ -6,9 +6,9 @@ import { ref } from 'vue';
 import { Page, useVbenModal } from '@vben/common-ui';
 import { Plus } from '@vben/icons';
 
-import { ElButton, ElInput, ElMessage, ElMessageBox } from 'element-plus';
+import { ElButton, ElInput, ElMessage, ElMessageBox, ElRadioButton, ElRadioGroup } from 'element-plus';
 
-import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { useBusinessGrid } from '#/adapter/vxe-table';
 import {
   deleteDictItem,
   deleteDictType,
@@ -40,14 +40,13 @@ const echoValues = ref('');
 
 const [Modal, modalApi] = useVbenModal({ connectedComponent: RecordForm });
 
-const [TypeGrid, typeGridApi] = useVbenVxeGrid<DictApi.TypeRow>({
+const [TypeGrid, typeGridApi] = useBusinessGrid<DictApi.TypeRow>({
   formOptions: { schema: getTypeSearchSchema(), submitOnChange: false, submitOnEnter: true },
   gridOptions: {
     columns: typeColumns,
     height: 'auto',
     pagerConfig: { pageSize: 20 },
     rowConfig: { keyField: 'id' },
-    toolbarConfig: { refresh: true, custom: true, zoom: true },
     proxyConfig: {
       ajax: {
         query: async (
@@ -65,14 +64,13 @@ const [TypeGrid, typeGridApi] = useVbenVxeGrid<DictApi.TypeRow>({
   },
 });
 
-const [ItemGrid, itemGridApi] = useVbenVxeGrid<DictApi.ItemRow>({
+const [ItemGrid, itemGridApi] = useBusinessGrid<DictApi.ItemRow>({
   formOptions: { schema: getItemSearchSchema(), submitOnChange: false, submitOnEnter: true },
   gridOptions: {
     columns: itemColumns,
     height: 'auto',
     pagerConfig: { pageSize: 20 },
     rowConfig: { keyField: 'id' },
-    toolbarConfig: { refresh: true, custom: true, zoom: true },
     proxyConfig: {
       ajax: {
         query: async (
@@ -151,15 +149,16 @@ async function onEcho() {
 </script>
 
 <template>
-  <Page auto-content-height>
+  <Page :title="title" auto-content-height>
+    <template #extra>
+      <ElRadioGroup v-model="activeKind" aria-label="字典管理视图">
+        <ElRadioButton value="type">字典类型</ElRadioButton>
+        <ElRadioButton value="item">字典项</ElRadioButton>
+      </ElRadioGroup>
+    </template>
     <Modal @success="onSuccess" />
-    <div class="mb-3 flex items-center gap-2">
-      <ElButton :type="activeKind === 'type' ? 'primary' : 'default'" @click="activeKind = 'type'">字典类型</ElButton>
-      <ElButton :type="activeKind === 'item' ? 'primary' : 'default'" @click="activeKind = 'item'">字典项</ElButton>
-    </div>
-
-    <div v-show="activeKind === 'type'" class="h-[62%]">
-      <TypeGrid :table-title="`${title} · 字典类型`">
+    <div v-show="activeKind === 'type'" class="h-[62%] min-h-72">
+      <TypeGrid table-title="字典类型">
         <template #toolbar-tools>
           <ElButton v-access:code="[permissions.create]" type="primary" @click="openForm('type', 'create')">
             <Plus class="mr-1 size-4" />新增类型
@@ -174,8 +173,8 @@ async function onEcho() {
       </TypeGrid>
     </div>
 
-    <div v-show="activeKind === 'item'" class="h-[62%]">
-      <ItemGrid :table-title="`${title} · 字典项`">
+    <div v-show="activeKind === 'item'" class="h-[62%] min-h-72">
+      <ItemGrid table-title="字典项">
         <template #toolbar-tools>
           <ElButton v-access:code="[permissions.create]" type="primary" @click="openForm('item', 'create')">
             <Plus class="mr-1 size-4" />新增成员
@@ -189,19 +188,19 @@ async function onEcho() {
       </ItemGrid>
     </div>
 
-    <div class="mt-3 rounded border p-3">
+    <div class="mt-3 rounded-md bg-card p-4">
       <div class="mb-2 font-medium">历史值回显诊断（保留原值，停用/未知给中文标注）</div>
       <div class="flex flex-wrap items-center gap-2">
         <ElInput v-model="echoType" class="w-56" placeholder="类型编码，如 order.status" />
         <ElInput v-model="echoValues" class="w-64" placeholder="待回显值，逗号分隔" />
-        <ElButton :loading="echoLoading" @click="onEcho">回显</ElButton>
+        <ElButton v-access:code="[permissions.query]" :loading="echoLoading" @click="onEcho">回显</ElButton>
       </div>
       <div v-if="echoResult.length" class="mt-2 flex flex-wrap gap-2">
         <span v-for="item in echoResult" :key="item.value" class="rounded border px-2 py-1 text-sm">
           {{ item.value }} → {{ item.label }}（{{ item.status }}）
         </span>
       </div>
-      <div v-else class="mt-2 text-sm text-gray-400">暂无回显结果，可输入历史值验证诊断输出</div>
+      <div v-else class="mt-2 text-sm text-muted-foreground">暂无回显结果，可输入历史值验证诊断输出</div>
     </div>
   </Page>
 </template>

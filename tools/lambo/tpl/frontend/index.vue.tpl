@@ -8,7 +8,7 @@ import { Plus } from '@vben/icons';
 
 import { ElButton, ElMessage, ElMessageBox } from 'element-plus';
 
-import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { useBusinessGrid } from '#/adapter/vxe-table';
 import { delete{{.StructName}}, get{{.StructName}}List } from '#/api/business/{{.Name}}';
 
 import { columns, {{if .SearchFields}}getSearchSchema, {{end}}permissions, title } from './data';
@@ -18,7 +18,7 @@ defineOptions({ name: 'Business{{.StructName}}' });
 
 const deleting = ref(new Set<{{.StructName}}Api.ID>());
 const [Modal, modalApi] = useVbenModal({ connectedComponent: RecordForm });
-const [Grid, gridApi] = useVbenVxeGrid<{{.StructName}}Api.Row>({
+const [Grid, gridApi] = useBusinessGrid<{{.StructName}}Api.Row>({
 {{if .SearchFields}}  formOptions: { schema: getSearchSchema(), submitOnChange: false, submitOnEnter: true },
 {{end}}
   gridOptions: {
@@ -26,7 +26,6 @@ const [Grid, gridApi] = useVbenVxeGrid<{{.StructName}}Api.Row>({
     height: 'auto',
     pagerConfig: { pageSize: 20 },
     rowConfig: { keyField: 'id' },
-    toolbarConfig: { refresh: true, custom: true, zoom: true },
     proxyConfig: {
       ajax: {
         query: async ({ page }: { page: { currentPage: number; pageSize: number } }{{if .SearchFields}}, values: Partial<{{.StructName}}Api.Query> = {}{{end}}) => get{{.StructName}}List({

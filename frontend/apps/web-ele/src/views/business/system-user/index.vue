@@ -8,7 +8,7 @@ import { Plus } from '@vben/icons';
 
 import { ElButton, ElMessage, ElMessageBox } from 'element-plus';
 
-import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { useBusinessGrid } from '#/adapter/vxe-table';
 import {
   deleteSystemUser,
   getSystemUserList,
@@ -25,7 +25,7 @@ const [PasswordModal, passwordApi] = useVbenModal({
   connectedComponent: PasswordForm,
 });
 const [Modal, modalApi] = useVbenModal({ connectedComponent: RecordForm });
-const [Grid, gridApi] = useVbenVxeGrid<SystemUserApi.Row>({
+const [Grid, gridApi] = useBusinessGrid<SystemUserApi.Row>({
   formOptions: {
     schema: getSearchSchema(),
     submitOnChange: false,
@@ -37,7 +37,6 @@ const [Grid, gridApi] = useVbenVxeGrid<SystemUserApi.Row>({
     height: 'auto',
     pagerConfig: { pageSize: 20 },
     rowConfig: { keyField: 'id' },
-    toolbarConfig: { refresh: true, custom: true, zoom: true },
     proxyConfig: {
       ajax: {
         query: async (

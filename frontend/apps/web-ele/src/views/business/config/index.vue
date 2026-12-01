@@ -8,7 +8,7 @@ import { Plus } from '@vben/icons';
 
 import { ElButton, ElInput, ElMessage, ElMessageBox } from 'element-plus';
 
-import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { useBusinessGrid } from '#/adapter/vxe-table';
 import {
   deleteConfig,
   getConfigByKey,
@@ -24,14 +24,13 @@ defineOptions({ name: 'BusinessConfig' });
 
 const deleting = ref(new Set<ConfigApi.ID>());
 const [Modal, modalApi] = useVbenModal({ connectedComponent: RecordForm });
-const [Grid, gridApi] = useVbenVxeGrid<ConfigApi.Row>({
+const [Grid, gridApi] = useBusinessGrid<ConfigApi.Row>({
   formOptions: { schema: getSearchSchema(), submitOnChange: false, submitOnEnter: true },
   gridOptions: {
     columns,
     height: 'auto',
     pagerConfig: { pageSize: 20 },
     rowConfig: { keyField: 'id' },
-    toolbarConfig: { refresh: true, custom: true, zoom: true },
     proxyConfig: {
       ajax: {
         query: async (
@@ -100,7 +99,7 @@ async function runLookup(kind: 'key' | 'prefix' | 'public') {
 <template>
   <Page auto-content-height>
     <Modal @success="gridApi.query()" />
-    <div class="h-[62%]">
+    <div class="h-[62%] min-h-72">
       <Grid :table-title="title">
         <template #toolbar-tools>
           <ElButton v-access:code="[permissions.create]" type="primary" @click="openForm('create')">
@@ -115,17 +114,17 @@ async function runLookup(kind: 'key' | 'prefix' | 'public') {
       </Grid>
     </div>
 
-    <div class="mt-3 rounded border p-3">
+    <div class="mt-3 rounded-md bg-card p-4">
       <div class="mb-2 font-medium">读取验证（按 key / 按前缀 / 可下发参数）</div>
       <div class="flex flex-wrap items-center gap-2">
         <ElInput v-model="lookupKey" class="w-56" placeholder="参数键，精确读取" />
         <ElInput v-model="lookupPrefix" class="w-56" placeholder="前缀，批量读取" />
-        <ElButton :loading="lookupLoading" @click="runLookup('key')">按 key</ElButton>
-        <ElButton :loading="lookupLoading" @click="runLookup('prefix')">按前缀</ElButton>
-        <ElButton :loading="lookupLoading" @click="runLookup('public')">可下发参数</ElButton>
+        <ElButton v-access:code="[permissions.query]" :loading="lookupLoading" @click="runLookup('key')">按 key</ElButton>
+        <ElButton v-access:code="[permissions.query]" :loading="lookupLoading" @click="runLookup('prefix')">按前缀</ElButton>
+        <ElButton v-access:code="[permissions.query]" :loading="lookupLoading" @click="runLookup('public')">可下发参数</ElButton>
       </div>
-      <pre v-if="lookupResult" class="mt-2 max-h-40 overflow-auto rounded bg-gray-50 p-2 text-xs">{{ lookupResult }}</pre>
-      <div v-else class="mt-2 text-sm text-gray-400">可下发接口不会返回任何运行密钥</div>
+      <pre v-if="lookupResult" class="mt-2 max-h-40 overflow-auto rounded bg-muted p-2 text-xs">{{ lookupResult }}</pre>
+      <div v-else class="mt-2 text-sm text-muted-foreground">可下发接口不会返回任何运行密钥</div>
     </div>
   </Page>
 </template>

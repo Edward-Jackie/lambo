@@ -8,7 +8,7 @@ import { Plus } from '@vben/icons';
 
 import { ElButton, ElMessage, ElMessageBox } from 'element-plus';
 
-import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { useBusinessGrid } from '#/adapter/vxe-table';
 import { deleteCategory, getCategoryList } from '#/api/business/category';
 
 import { columns, getSearchSchema, permissions, title } from './data';
@@ -18,7 +18,7 @@ defineOptions({ name: 'BusinessCategory' });
 
 const deleting = ref(new Set<CategoryApi.ID>());
 const [Modal, modalApi] = useVbenModal({ connectedComponent: RecordForm });
-const [Grid, gridApi] = useVbenVxeGrid<CategoryApi.Row>({
+const [Grid, gridApi] = useBusinessGrid<CategoryApi.Row>({
   formOptions: { schema: getSearchSchema(), submitOnChange: false, submitOnEnter: true },
 
   gridOptions: {
@@ -26,7 +26,6 @@ const [Grid, gridApi] = useVbenVxeGrid<CategoryApi.Row>({
     height: 'auto',
     pagerConfig: { pageSize: 20 },
     rowConfig: { keyField: 'id' },
-    toolbarConfig: { refresh: true, custom: true, zoom: true },
     proxyConfig: {
       ajax: {
         query: async ({ page }: { page: { currentPage: number; pageSize: number } }, values: Partial<CategoryApi.Query> = {}) => getCategoryList({

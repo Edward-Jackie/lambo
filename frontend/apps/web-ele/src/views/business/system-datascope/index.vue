@@ -9,7 +9,7 @@ import { Plus } from '@vben/icons';
 
 import { ElButton, ElMessage, ElMessageBox } from 'element-plus';
 
-import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { useBusinessGrid } from '#/adapter/vxe-table';
 import { getSystemDeptList } from '#/api/business/system-dept';
 import {
   getDataScopeConfigs,
@@ -30,7 +30,7 @@ const current = ref<DataScopeApi.Current>();
 const resetting = ref(new Set<DataScopeApi.ID>());
 
 const [Modal, modalApi] = useVbenModal({ connectedComponent: RecordForm });
-const [Grid, gridApi] = useVbenVxeGrid<DataScopeApi.Row>({
+const [Grid, gridApi] = useBusinessGrid<DataScopeApi.Row>({
   formOptions: {
     schema: getSearchSchema(),
     submitOnChange: false,
@@ -42,7 +42,6 @@ const [Grid, gridApi] = useVbenVxeGrid<DataScopeApi.Row>({
     // GET /api/system/datascopes 返回所有角色的配置投影（裸数组，无分页）。
     pagerConfig: { enabled: false },
     rowConfig: { keyField: 'roleId' },
-    toolbarConfig: { refresh: true, custom: true, zoom: true },
     proxyConfig: {
       ajax: {
         query: async (
@@ -144,10 +143,10 @@ async function onReset(row: DataScopeApi.Row) {
 <template>
   <Page auto-content-height>
     <Modal @success="gridApi.reload()" />
-    <div class="mb-2 rounded border px-3 py-2 text-sm">
-      <span class="font-medium">当前账号数据范围：</span>{{ currentText }}
-    </div>
     <Grid :table-title="title">
+      <template #toolbar-actions>
+        <span class="ml-3 text-sm text-muted-foreground">当前账号数据范围：{{ currentText }}</span>
+      </template>
       <template #toolbar-tools>
         <ElButton
           v-access:code="[permissions.create]"

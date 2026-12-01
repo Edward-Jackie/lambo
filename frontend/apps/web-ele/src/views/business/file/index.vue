@@ -8,7 +8,7 @@ import { Plus } from '@vben/icons';
 
 import { ElButton, ElMessage, ElMessageBox } from 'element-plus';
 
-import { useVbenVxeGrid } from '#/adapter/vxe-table';
+import { useBusinessGrid } from '#/adapter/vxe-table';
 import { deleteFile, downloadFile, getFileList, saveBlob } from '#/api/business/file';
 
 import { columns, getSearchSchema, permissions, title } from './data';
@@ -19,14 +19,13 @@ defineOptions({ name: 'BusinessFile' });
 const deleting = ref(new Set<FileApi.ID>());
 const downloading = ref(new Set<FileApi.ID>());
 const [Modal, modalApi] = useVbenModal({ connectedComponent: RecordForm });
-const [Grid, gridApi] = useVbenVxeGrid<FileApi.Row>({
+const [Grid, gridApi] = useBusinessGrid<FileApi.Row>({
   formOptions: { schema: getSearchSchema(), submitOnChange: false, submitOnEnter: true },
   gridOptions: {
     columns,
     height: 'auto',
     pagerConfig: { pageSize: 20 },
     rowConfig: { keyField: 'id' },
-    toolbarConfig: { refresh: true, custom: true, zoom: true },
     proxyConfig: {
       ajax: {
         query: async (
