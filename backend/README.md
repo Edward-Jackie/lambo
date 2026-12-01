@@ -14,7 +14,7 @@
 
 连接位置为 `config/local.yml` 的 `data.postgres.dsn`，可由 `LAMBO_POSTGRES_DSN` 覆盖；也可通过 `APP_CONF` 指向私有 YAML/JSON 文件。DSN、初始化密码与运行产物不得提交。本机联调配置保存在 Git 忽略的 `tools/lambo/.artifacts/main-service/runtime.json`（权限 0600）；使用独立 PostgreSQL 测试库及非超级用户账号，不接入 Redis。
 
-首次初始化需要 `data.auto_migrate: true` 和 `bootstrap.enabled: true`，并在私有配置中提供 `bootstrap.admin_password`、`bootstrap.reader_password`（12—72 字节）。用户名默认 `admin`、`reader`，也可配置；已有账号不会被重复创建或覆盖密码。初始化后关闭 bootstrap；生产迁移需另行管理，公开生产配置默认不自动迁移。迁移涉及分类、后台账号、会话、角色、菜单、两张关联表及一次性兼容迁移标记表。
+空库使用仓库根目录的 `lambo db init`，通过 `APP_CONF` 提供私有配置和两套初始账号。该命令执行版本迁移及全部种子，无需先启动 HTTP。使用版本迁移时将 `data.auto_migrate` 设为 false。初始密码为 12–72 字节；已初始化的库重复执行会保留已有账号和授权。
 
 所有初始化项也支持环境变量：`LAMBO_AUTO_MIGRATE`、`LAMBO_BOOTSTRAP_ENABLED`、`LAMBO_ADMIN_USERNAME`、`LAMBO_ADMIN_PASSWORD`、`LAMBO_READER_USERNAME`、`LAMBO_READER_PASSWORD`。例如按需在 `backend/` 执行 `APP_CONF=/绝对路径/私有配置.json go run ./cmd/server`；程序会在连接、迁移、账号初始化和路由装配成功后报告就绪。
 
@@ -31,7 +31,7 @@
 | `GET /api/menu/all` | 当前账号动态菜单 |
 | `/api/categories`、`/api/categories/:id` | 生成的五个 CRUD 接口，需 Bearer 令牌及相应权限 |
 
-前端 `@vben/web-ele` 已关闭 Mock，默认 API baseURL 为 `/`；开发代理将完整 `/api/...` 路径交给 `127.0.0.1:8000`。页面入口为 `/business/category`。不提供公开演示密码、注册、短信或刷新令牌接口。用户、角色和菜单管理已接入真实接口；部门、岗位及部门数据范围尚未实现。
+前端 `@vben/web-ele` 已关闭 Mock，默认 API baseURL 为 `/`；开发代理将完整 `/api/...` 路径交给 `127.0.0.1:8000`。页面入口为 `/business/category`。不提供公开演示密码、注册、短信或刷新令牌接口。用户、角色和菜单管理已接入真实接口；部门、岗位及角色数据范围配置见 [IAM 契约](../docs/iam.md)。
 
 ## 用户、角色与菜单管理
 
@@ -41,12 +41,12 @@
 | --- | --- |
 | `/api/system/users`、`/:id` | 分页查询、新增、详情、编辑、删除；角色通过 `roleIds` 分配；可筛选用户名、姓名、启停和角色 |
 | `POST /api/system/users/:id/password` | 重置密码，单独检查 `system:user:password`，撤销该账号会话 |
-| `/api/system/roles`、`/:id` | 角色增删改查、启停；通过 `menuIds` 授权，自动补齐上级菜单 |
+| `/api/system/roles`、`/:id` | 角色增删改查、启停；通过 `menuIds` 配置执行权限，使用可选的 `delegableMenuIds` 配置委派权限，自动补齐上级菜单 |
 | `/api/system/menus`、`/:id` | 菜单增删改查、类型与启停筛选；目录、页面、按钮关系校验 |
 | `GET /api/system/options` | 管理表单使用的角色、完整菜单树输入、接口权限与组件目录、当前授权范围 |
 
 新建用户需要初始密码（12—72 字节），普通编辑不能修改密码。新建/编辑用户须提供 `roleIds` 数组，允许空数组；角色须提供 `menuIds` 数组，允许空授权。没有可访问页面的用户进入“暂无访问权限”页面。
 
-角色授权、启停或成员关系改变后，关联用户必须重新登录；菜单编辑撤销关联角色用户的会话。只授予现有用户本人拥有的权限范围。删除已分配的角色、已授权的菜单或有子节点的菜单返回 409。系统在事务内串行校验，必须保留至少一个可登录、可访问管理页面且拥有完整用户/角色/菜单管理权限的账号。
+角色授权、启停或成员关系改变后，关联用户必须重新登录；菜单编辑撤销关联角色用户的会话。分配角色时同时校验管理者的可分配权限、动作范围和接收账号。同一动作的多个角色各自贡献数据范围。删除已分配的角色、已授权的菜单或有子节点的菜单返回 409。系统在事务内串行校验，必须保留至少一个可登录、可访问管理页面且拥有完整用户/角色/菜单管理权限的账号。
 
 首次兼容初始化会把旧 `admin`、`reader` 角色转换为关系表：管理员拥有明确的全部初始权限，只读用户拥有分类查询。初始化由数据库标记 `rbac-v1` 控制，后续启动不会恢复已撤销权限，也不会覆盖现有密码。旧单角色列只为兼容保留，不参与运行时鉴权。菜单当前支持最多 1000 项，页面组件和接口权限从已注册目录选择；新增业务接口需同时补充权限目录及相应初始化/迁移，不能凭空在 UI 填入接口权限绕过后端。

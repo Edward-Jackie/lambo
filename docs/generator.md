@@ -19,9 +19,15 @@ CLI 是跨前后端的项目开发工具，独立模块为 `github.com/Edward-Ja
 
 菜单真源是数据库。前端生成同时产出 `backend/internal/<domain>/seed/<名称>.sql`，其中保存第三版种子定义和 SQL 预览。首次安装创建一条 `:query` 页面菜单和三条操作按钮，并将四项权限授权给 `admin`。已识别的安装保留现有菜单和授权，冲突修正后可重试。升级旧版种子时，先在空目录预览新版产物，再合并到现有项目。
 
-`lambo db seed` 依次读取 `--dsn`、环境变量 `LAMBO_POSTGRES_DSN` 和 `backend/config/local.yml` 的 `data.postgres.dsn`，YAML 键兼容大小写。命令借助 Go 工具链运行当前项目后端的一次性 IAM 运维入口，使用该版本的注册目录完成校验和写入。`--dry-run` 只显示种子文件。旧库缺少安装历史时，仅在核实模块从未安装后使用 `--new`。系统 IAM 骨架仍由 `InitializeIAM` 在首次启动时内嵌执行。
+`lambo db seed` 依次读取 `--dsn`、环境变量 `LAMBO_POSTGRES_DSN`、`APP_CONF` 指定的 YAML/JSON 配置和默认 `backend/config/local.yml` 中的 `data.postgres.dsn`。命令借助 Go 工具链运行当前项目后端的一次性 IAM 运维入口，使用该版本的注册目录完成校验和写入。`--dry-run` 只显示种子文件。旧库缺少安装历史时，仅在核实模块从未安装后使用 `--new`。空库使用 `lambo db init` 初始化 IAM 和全部种子。
 
 通用参数：`--schema <文件>`、`--dry-run`、`--check`、`--root <项目>`、`--tpl-path <模板目录>`。`--dry-run` 与 `--check` 互斥。名称采用小写英文、数字及中间的 `-` 或 `_`，不接受任意输出路径。单个后端层可能引用尚未创建的相邻层；需要完整可编译组件时使用 `create backend` 或 `create all`。
+
+## 契约中的权限、组合页面与流程
+
+- 在模块契约的 `accessRules` 中登记 `role`、`entry`、`permission`、`mode`、`scope`、`allowScenario` 与 `denyScenario`。用途为 `execute` 或 `delegate`，正反场景引用本契约的 `success` 和 `failure` 场景名。已声明的业务状态动作需对应相同的 `rule`。普通 CRUD 声明受限执行范围时还需标准 `dataScope`；共享资源用 `scope: "all"`。
+- 组合页面仅在入口所属模块声明。例如 `"page": {"path":"/business/team-desk","routeName":"TeamDesk","component":"/business/team-desk/overview","modules":["category"]}`。先实现 `views/business/team-desk/overview.vue`，并在 Wire 登记所属模块的组件及权限。生成器校验组件、路由冲突和协作契约后生成路由与菜单种子。入口使用所属模块的查询码，协作模块各自注册、授权并校验其 API。已有菜单换入口需显式更新绑定，旧授权保留。
+- `workflow.initial` 可声明多个条件初态，`outcomes` 声明分支，`reopens` 表示从终态重开。`transactionRules` 记录参与对象、动作与跨记录约束；`kind: "concurrency"` 的场景描述竞争前提、并行动作和可观察结果。开发者在业务代码实现事务，再用真实数据库运行场景。[席位预约示例](../tools/lambo/examples/seat-booking.json)
 
 ## 开发期字段定义
 
@@ -35,6 +41,8 @@ CLI 是跨前后端的项目开发工具，独立模块为 `github.com/Edward-Ja
 | `api` | 静态 REST 路径，默认 `/api/<名称>`；不自动处理单复数 |
 | `permission` | 权限前缀，默认 `business:<名称>` |
 | `idType` | `number`（默认）或 `string`；大整数 ID 应以字符串传输 |
+| `dataScope` | 普通 CRUD 自动支持 `ownerField: "created_by"` 与 `deptField: "dept_id"` 的组合。归属来自登录会话；特殊归属关系在专用仓储实现。 |
+| `page` | 可选组合页面，指定 `path`、`routeName`、`component` 和协作模块 `modules`。 |
 | `fields` | 至少一个业务字段，不能重复或覆盖 `id` 等系统字段 |
 | `fields[].name / label` | 小驼峰字段名及中文标签 |
 | `fields[].type` | `string`、`number`、`boolean` |

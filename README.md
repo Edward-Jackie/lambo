@@ -15,51 +15,23 @@ lambo --help
 
 将 `go env GOBIN` 指向的目录加入 `PATH`。未指定 `GOBIN` 时使用 `$(go env GOPATH)/bin`。
 
-1. 创建本地开发数据库，将 [后端开发配置](backend/config/local.yml) 复制到仓库外的私有路径，填写 `data.postgres.dsn`。首次启动启用 `data.auto_migrate` 和 `bootstrap.enabled`，填写管理员和只读账号的密码，每个密码为 12–72 字节。
-2. 在两个终端分别运行后端和前端。后端默认端口为 8000，前端默认地址为 [http://localhost:5777](http://localhost:5777)，开发代理转发 `/api`。
-3. 使用配置中指定的账号登录。完成初始化后关闭 `bootstrap.enabled`。数据库配置、环境变量和 HTTP 接口见 [后端说明](backend/README.md)。
+1. 创建 PostgreSQL 数据库。将 [后端开发配置](backend/config/local.yml) 复制到仓库外的私有路径，填写连接及管理员、只读账号的用户名和密码，每个密码为 12–72 字节。使用版本迁移时设置 `data.auto_migrate: false`。HTTP 配置可以保持 `bootstrap.enabled: false`。
+2. 从仓库根目录执行初始化，随后用同一配置运行后端。前端开发默认地址为 `http://localhost:5777`，代理转发到后端的 8000 端口。
 
 ```bash
-APP_CONF=/绝对路径/lambo.local.yml lambo run
+export APP_CONF=/绝对路径/lambo.local.yml
+lambo db init
+lambo run
+# 在另一个终端启动前端
 (cd frontend && pnpm --filter @vben/web-ele run dev)
 ```
 
-### 使用 init.sql 初始化基础数据
+### 数据库初始化与健康检查
 
-本地空库默认由首次启动完成建表、账号和 IAM 初始化。需要手工装入基础数据时，在 **已建表的新库** 中执行 [docs/init.sql](docs/init.sql)，再按上面的账号配置启动后端。
-
-```bash
-psql -X -v ON_ERROR_STOP=1 -d lambo_dev -f docs/init.sql
-```
-
-`init.sql` 写入管理员与只读角色以及目录、页面骨架。首次启动继续创建账号、按钮和授权。脚本有事务锁和安装标记，对已完成基础初始化的库重复执行会保留数据。表结构迁移与业务模块菜单分别走各自的入口，详见 [IAM 说明](docs/iam.md)。
-
-### 健康检查、配置校验与建表方式
-
-- 启动前执行 `config.Validate`：`http.port`、`data.postgres.dsn`、`log.log_level`、`log.encoding` 必填；启用 `bootstrap.enabled` 时还需两个账号的密码，缺项会报出具体键名。
-- `GET /healthz` 只表示 HTTP 进程可响应；`GET /readyz` 使用真实数据库连接池 Ping，数据库不可用时返回 503。所有响应带 `X-Request-ID`。
-- 建表二选一：开发可用 `data.auto_migrate=true` 由 GORM 自动迁移；生产请用 `go -C backend run ./cmd/server migrate` 执行 `backend/migrations/`，并把 `auto_migrate` 设为 `false`，避免两套机制同时改表造成索引命名冲突。备份与恢复见 [部署说明](deploy/README.md)。
-- 菜单与按钮权限通过 `lambo db seed <模块>` 安装。**完整初始化请用 `lambo db init`**：它会按序执行部门/岗位/数据范围页面（`dept_post.sql`）、系统字典（`dict_seed.sql`）、契约生成的字典数据（`*_dict.sql`）以及全部模块的第三版菜单种子。只跑 `lambo db seed` 会漏掉前三类，得到「菜单有、部门岗位页与字典为空」的半初始化状态。
-- 上述链路已在真实 PostgreSQL 16 上联调：空库 → `migrate`（19 表 / 66 索引）→ 首次启动 bootstrap（账号、角色、IAM 骨架、13 个按钮、授权）→ `lambo db init`（52 个菜单项、9 个字典类型 / 26 个成员）。
-
-### 完整初始化顺序（空库到可用后台）
-
-```bash
-# 1. 建表：生产用版本化迁移，同时把 data.auto_migrate 设为 false
-go -C backend run ./cmd/server migrate
-
-# 2. 首次启动：bootstrap.enabled=true + 四个账号配置，创建 admin/reader、
-#    角色、IAM 骨架、按钮派生与管理员授权。看到「服务已就绪」后即可关闭进程。
-LAMBO_BOOTSTRAP_ENABLED=true go -C backend run ./cmd/server
-
-# 3. 一键安装其余种子：部门/岗位/数据范围页、系统字典、契约字典、全部模块菜单
-lambo db init
-
-# 4. 关闭 bootstrap.enabled，重新启动服务并登录
-go -C backend run ./cmd/server
-```
-
-`lambo db init` 的每个脚本都幂等，可重复执行；已安装的模块会提示「保留现有菜单及授权」。DSN 依次来自 `--dsn`、`LAMBO_POSTGRES_DSN`、`backend/config/local.yml`。
+- `lambo db init` 直接执行版本迁移，随后在同一事务内初始化账号、IAM、部门岗位、字典和业务菜单，全程无需监听 HTTP 端口。首次 IAM 初始化需要私有凭据，已初始化后可移除初始密码。重复执行保留已有账号密码和人工撤销的授权。
+- 连接优先级为 `--dsn`、`LAMBO_POSTGRES_DSN`、`APP_CONF` 指定的 JSON/YAML 配置、`backend/config/local.yml`。相对 `APP_CONF` 以命令启动目录为基准。部署升级可只执行 `go -C backend run ./cmd/server migrate`；单独安装模块菜单使用 `lambo db seed <模块>`。旧库先核对实际版本和配置，备份及恢复见 [部署说明](deploy/README.md)。
+- [docs/init.sql](docs/init.sql) 保留为已建表环境的 IAM 骨架种子。完整初始化使用上述 CLI 入口。
+- HTTP 启动会校验端口、数据库连接和日志配置。`GET /healthz` 检查进程响应，`GET /readyz` 检查数据库连接；响应带 `X-Request-ID`。具体接口见 [后端说明](backend/README.md)。
 
 ### 远程数据库连接
 
@@ -106,7 +78,7 @@ go -C tools/lambo test ./...
 
 - [Docker 部署](deploy/README.md) 包含镜像构建、外部 PostgreSQL 配置、Compose 运行与验证边界。
 - [工程约定](AGENTS.md) 描述代码边界和验收规则。[架构说明](docs/architecture/0001-foundation.md) 记录技术决策。
-- [项目计划](plan.md) 记录阶段进度与验收。P0–P3 的源码、构建、单测与真实 PostgreSQL 16 联调已收口（版本化迁移、bootstrap、菜单/字典种子、API 权限与四档数据范围）；浏览器 UI 验收、镜像与容器部署、P4 视觉改造仍是明确的未验证边界。
+- [项目计划](plan.md) 记录阶段进度与验收。P0–P3 的源码、构建、单测与真实 PostgreSQL 16 联调已收口（版本化迁移、bootstrap、菜单/字典种子、API 权限与四档数据范围）；权限矩阵与浏览器验收按 [工程约定](AGENTS.md) 执行。镜像部署与 P4 视觉改造另行验收。
 
 主要目录为 `backend/` 业务服务、`frontend/` 前端工作区、`tools/lambo/` CLI 与模板、`deploy/` 部署配置和 `docs/` 技术文档。
 
