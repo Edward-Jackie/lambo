@@ -5,6 +5,8 @@ export namespace SystemRoleApi {
   export type ID = number;
 
   export interface Row {
+    dataScope: string;
+    createdAt: string;
     menuIds: number[];
     delegableMenuIds?: number[];
     id: ID;
@@ -64,6 +66,13 @@ export function updateSystemRole(
   return requestClient.put<SystemRoleApi.Row>(
     `${baseURL}/${encodeURIComponent(String(id))}`,
     data,
+  );
+}
+
+export function updateSystemRoleStatus(id: SystemRoleApi.ID, enabled: boolean) {
+  return requestClient.request<SystemRoleApi.Row>(
+    `${baseURL}/${encodeURIComponent(String(id))}/status`,
+    { method: 'PATCH', data: { enabled } },
   );
 }
 

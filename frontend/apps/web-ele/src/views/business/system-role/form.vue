@@ -1,9 +1,9 @@
 <script lang="ts" setup>
 import type { SystemRoleApi } from '#/api/business/system-role';
 
-import { computed, nextTick, ref } from 'vue';
+import { computed, ref } from 'vue';
 
-import { useVbenModal } from '@vben/common-ui';
+import { useVbenDrawer } from '@vben/common-ui';
 
 import {
   ElAlert,
@@ -11,6 +11,8 @@ import {
   ElDescriptionsItem,
   ElMessage,
   ElTree,
+  ElTabs,
+  ElTabPane,
 } from 'element-plus';
 
 import { getManagementOptions, menuTree } from '#/api/business/management';
@@ -23,28 +25,29 @@ import {
 } from '#/api/business/system-role';
 
 import { fields, fieldText, getFormSchema, title } from './data';
+import PermissionTree from './permission-tree.vue';
 
 // 此组件与页面共用一份字段定义；只读字段不进入提交体。
-interface ModalData {
+interface DrawerData {
   id?: SystemRoleApi.ID;
   mode: 'create' | 'detail' | 'edit';
 }
 
 const emit = defineEmits<{ success: [] }>();
 const record = ref<SystemRoleApi.Row>();
-const mode = ref<ModalData['mode']>('create');
+const mode = ref<DrawerData['mode']>('create');
 const loadError = ref(false);
 const recordID = ref<SystemRoleApi.ID>();
-const modalTitle = computed(
+const drawerTitle = computed(
   () =>
     `${mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '详情'} · ${title}`,
 );
 let requestSequence = 0;
 let saving = false;
-const tree = ref<InstanceType<typeof ElTree>>();
+const grantTab = ref('execute');
 const treeData = ref<MenuNode[]>([]);
 const selectedMenus = ref<number[]>([]);
-const delegationTree = ref<InstanceType<typeof ElTree>>();
+
 const delegationData = ref<MenuNode[]>([]);
 const selectedDelegations = ref<number[]>([]);
 const delegatedNames = computed(() =>
@@ -69,16 +72,17 @@ const [Form, formApi] = useVbenForm<SystemRoleApi.Payload>({
   commonConfig: { componentProps: { class: 'w-full' } },
 });
 
-const [Modal, modalApi] = useVbenModal<ModalData>({
+const [Drawer, drawerApi] = useVbenDrawer<DrawerData>({
   onOpenChange: async (open) => {
     const sequence = ++requestSequence;
     if (!open) return;
-    const data = modalApi.getData();
+    const data = drawerApi.getData();
     mode.value = data?.mode ?? 'create';
+    grantTab.value = 'execute';
     recordID.value = data?.id;
     record.value = undefined;
     loadError.value = false;
-    modalApi.setState({ loading: true, confirmDisabled: true });
+    drawerApi.setState({ loading: true, showConfirmButton: false });
     try {
       const options = await getManagementOptions();
       if (sequence !== requestSequence) return;
@@ -120,30 +124,25 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
           });
         }
       }
-      await nextTick();
-      tree.value?.setCheckedKeys(selectedMenus.value);
-      delegationTree.value?.setCheckedKeys(selectedDelegations.value);
       if (sequence === requestSequence)
-        modalApi.setState({ confirmDisabled: false });
+        drawerApi.setState({ showConfirmButton: mode.value !== 'detail' });
     } catch {
       if (sequence === requestSequence) loadError.value = true;
     } finally {
-      if (sequence === requestSequence) modalApi.setState({ loading: false });
+      if (sequence === requestSequence) drawerApi.setState({ loading: false });
     }
   },
   onConfirm: async () => {
     if (loadError.value || mode.value === 'detail' || saving) return;
     saving = true;
-    modalApi.lock();
+    drawerApi.lock();
     try {
       const { valid } = await formApi.validate();
       if (!valid) return;
       const values = await formApi.getValues();
       const payload: SystemRoleApi.Payload = {
-        menuIds: (tree.value?.getCheckedKeys(false) ?? []).map(Number),
-        delegableMenuIds: (
-          delegationTree.value?.getCheckedKeys(false) ?? []
-        ).map(Number),
+        menuIds: selectedMenus.value,
+        delegableMenuIds: selectedDelegations.value,
         code: values.code,
         name: values.name,
         enabled: values.enabled,
@@ -156,24 +155,21 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
         await createSystemRole(payload);
       }
       ElMessage.success('保存成功');
-      modalApi.close();
+      drawerApi.close();
       emit('success');
     } catch {
       // 请求客户端已显示错误，保留表单供用户修改或重试。
     } finally {
       saving = false;
-      modalApi.unlock();
+      drawerApi.unlock();
     }
   },
 });
+defineExpose({ drawerApi });
 </script>
 
 <template>
-  <Modal
-    :title="modalTitle"
-    :show-confirm-button="mode !== 'detail'"
-    class="w-full max-w-2xl"
-  >
+  <Drawer :title="drawerTitle" class="w-full sm:max-w-[640px]">
     <ElAlert
       v-if="loadError"
       title="加载失败，请关闭后重试"
@@ -203,37 +199,28 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
         :closable="false"
       />
       <Form />
-      <div class="mt-4 rounded border p-4">
-        <div class="mb-3 font-medium">菜单与按钮权限</div>
-        <ElTree
-          ref="tree"
-          :data="treeData"
-          node-key="id"
-          show-checkbox
-          check-strictly
-          default-expand-all
-          :props="{ label: 'name', children: 'children' }"
-          :default-checked-keys="selectedMenus"
-          empty-text="暂无可授权菜单"
-        />
-      </div>
-      <details class="mt-4 rounded border p-4">
-        <summary class="cursor-pointer font-medium">可委派权限</summary>
-        <p class="my-3 text-sm text-muted-foreground">
-          允许本角色向其他账号分配勾选的动作，业务操作仍由上方执行权限控制。
-        </p>
-        <ElTree
-          ref="delegationTree"
-          :data="delegationData"
-          node-key="id"
-          show-checkbox
-          check-strictly
-          default-expand-all
-          :props="{ label: 'name', children: 'children' }"
-          :default-checked-keys="selectedDelegations"
-          empty-text="暂无可委派权限"
-        />
-      </details>
+      <ElTabs v-model="grantTab" class="mt-3">
+        <ElTabPane :label="`执行权限 (${selectedMenus.length})`" name="execute">
+          <PermissionTree
+            v-model="selectedMenus"
+            :nodes="treeData"
+            label="执行权限"
+          />
+        </ElTabPane>
+        <ElTabPane
+          :label="`可委派权限 (${selectedDelegations.length})`"
+          name="delegate"
+        >
+          <p class="mb-2 text-sm text-muted-foreground">
+            允许该角色把选中的权限授给其管理范围内的账号。
+          </p>
+          <PermissionTree
+            v-model="selectedDelegations"
+            :nodes="delegationData"
+            label="可委派权限"
+          />
+        </ElTabPane>
+      </ElTabs>
     </template>
     <ElTree
       v-if="mode === 'detail' && !loadError"
@@ -243,5 +230,5 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
       default-expand-all
       :props="{ label: 'name', children: 'children' }"
     />
-  </Modal>
+  </Drawer>
 </template>

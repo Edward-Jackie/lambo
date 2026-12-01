@@ -119,31 +119,40 @@ export function getSearchSchema(): VbenFormSchema[] {
   ];
 }
 
+const scopeNames: Record<string, string> = {
+  all: '全部数据',
+  self: '仅本人',
+  dept: '本部门',
+  dept_and_child: '本部门及以下',
+  custom: '自定义部门',
+};
+
 export const columns: VxeTableGridOptions<SystemRoleApi.Row>['columns'] = [
-  { field: 'id', title: 'ID', minWidth: 100 },
+  { field: 'name', title: '角色名称', minWidth: 156, align: 'left' },
+  { field: 'code', title: '角色编码', minWidth: 150, align: 'left' },
+  { field: 'enabled', title: '状态', width: 80, slots: { default: 'status' } },
   {
-    field: 'code',
-    title: '角色编码',
-    minWidth: 140,
-    formatter: ({ cellValue }) => fieldText('code', cellValue),
-  },
-  {
-    field: 'name',
-    title: '角色名称',
-    minWidth: 140,
-    formatter: ({ cellValue }) => fieldText('name', cellValue),
-  },
-  {
-    field: 'enabled',
-    title: '状态',
-    minWidth: 140,
-    formatter: ({ cellValue }) => fieldText('enabled', cellValue),
+    field: 'dataScope',
+    title: '数据范围',
+    minWidth: 112,
+    formatter: ({ cellValue }) => scopeNames[cellValue] ?? '—',
   },
   {
     field: 'remark',
     title: '备注',
     minWidth: 140,
+    align: 'left',
     formatter: ({ cellValue }) => fieldText('remark', cellValue),
   },
-  { title: '操作', width: 200, fixed: 'right', slots: { default: 'actions' } },
+  {
+    field: 'createdAt',
+    title: '创建时间',
+    minWidth: 170,
+    formatter: ({ cellValue }) =>
+      cellValue
+        ? new Date(cellValue).toLocaleString('zh-CN', { hour12: false })
+        : '—',
+  },
+  { field: 'id', title: 'ID', visible: false },
+  { title: '操作', width: 160, fixed: 'right', slots: { default: 'actions' } },
 ];
