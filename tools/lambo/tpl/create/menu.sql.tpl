@@ -25,10 +25,11 @@ WITH applied AS (
     ON CONFLICT (key) DO NOTHING
     RETURNING key
 ), page AS (
-    INSERT INTO system_menu (name, kind, parent_id, route_name, path, component, permission, icon, sort, enabled, created_at, updated_at)
-    SELECT {{sql .Title}}, 'page', 0, {{sql $route}}, {{sql $path}}, {{sql $component}}, {{sql $query}}, 'lucide:folder', 0, true, now(), now()
-    FROM applied
-    WHERE NOT EXISTS (SELECT 1 FROM system_menu WHERE path = {{sql $path}})
+    INSERT INTO system_menu (name, kind, sort, route_name, path, component, permission, icon, parent_id, enabled, created_at, updated_at)
+    SELECT {{sql .Title}}, 'page', 0, {{sql $route}}, {{sql $path}}, {{sql $component}}, {{sql $query}}, 'lucide:folder', parent.id, true, now(), now()
+    FROM applied CROSS JOIN system_menu parent
+    WHERE parent.kind = 'directory' AND parent.enabled AND parent.route_name = {{sql .MenuParent}}
+      AND NOT EXISTS (SELECT 1 FROM system_menu WHERE path = {{sql $path}})
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE route_name = {{sql $route}})
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE component = {{sql $component}})
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE permission = {{sql $query}})

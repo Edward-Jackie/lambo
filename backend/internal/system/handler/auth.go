@@ -117,30 +117,44 @@ func (h *AuthHandler) Codes(ctx *gin.Context) {
 }
 
 func (h *AuthHandler) Menus(ctx *gin.Context) {
-	var build func(float64) []gin.H
-	build = func(parent float64) []gin.H {
-		result := make([]gin.H, 0)
-		for _, m := range currentAccount(ctx).Menus {
-			if m.ParentId != parent || m.Kind == model.MenuButton {
+	children := make(map[uint64][]model.SystemMenu)
+	for _, menu := range currentAccount(ctx).Menus {
+		if menu.Kind != model.MenuButton {
+			children[uint64(menu.ParentId)] = append(children[uint64(menu.ParentId)], menu)
+		}
+	}
+	var build func(uint64) ([]gin.H, string)
+	build = func(parent uint64) ([]gin.H, string) {
+		nodes := make([]gin.H, 0, len(children[parent]))
+		firstPage := ""
+		for _, m := range children[parent] {
+			if m.Path == nil {
 				continue
 			}
-			component := "BasicLayout"
-			if m.Component != nil {
-				component = *m.Component
-			}
-			item := gin.H{"name": m.RouteName, "path": m.Path, "component": component, "meta": gin.H{"title": m.Name, "icon": m.Icon, "keepAlive": true}}
+			meta := gin.H{"title": m.Name, "icon": m.Icon, "order": m.Sort}
+			node := gin.H{"name": m.RouteName, "path": m.Path, "meta": meta}
+			target := *m.Path
 			if m.Kind == model.MenuDirectory {
-				children := build(float64(m.ID))
-				if len(children) == 0 {
+				nested, first := build(m.ID)
+				if first == "" {
 					continue
 				}
-				item["children"] = children
+				// 目录由外层布局承载，直接访问时跳到当前角色可见的首个叶子。
+				node["children"], node["redirect"] = nested, first
+				target = first
+			} else {
+				node["component"] = m.Component
+				meta["keepAlive"] = true
 			}
-			result = append(result, item)
+			if firstPage == "" {
+				firstPage = target
+			}
+			nodes = append(nodes, node)
 		}
-		return result
+		return nodes, firstPage
 	}
-	resp.HandleSuccess(ctx, build(0))
+	nodes, _ := build(0)
+	resp.HandleSuccess(ctx, nodes)
 }
 
 func (h *AuthHandler) handleAuthError(ctx *gin.Context, err error) {

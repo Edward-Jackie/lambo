@@ -1,5 +1,5 @@
 -- Lambo 菜单种子 v3
--- Lambo 菜单定义 {"domain":"system","name":"config","permission":"system:config","routeName":"BusinessConfig","title":"参数配置"}
+-- Lambo 菜单定义 {"domain":"system","name":"config","parentRouteName":"SystemTools","permission":"system:config","routeName":"BusinessConfig","title":"参数配置"}
 -- 后端只读取菜单定义，由 IAM 校验后落库；下方 SQL 用于预览。
 -- 执行方式：lambo db seed config
 

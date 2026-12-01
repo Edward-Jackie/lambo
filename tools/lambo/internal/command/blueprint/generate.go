@@ -420,7 +420,7 @@ func contractSpec(c *contract.Contract) (create.Spec, error) {
 	enums := c.EnumMap()
 	spec := create.Spec{
 		Name: c.Name, Domain: c.Domain, Title: c.Title, API: c.API,
-		Permission: c.Permission, IDType: c.IDType, Page: c.Page,
+		Permission: c.Permission, IDType: c.IDType, Page: c.Page, ParentRouteName: c.ParentRouteName,
 	}
 	if len(c.Actions) == 0 && len(c.TransactionRules) == 0 && c.DataScope != (contract.DataScopeDef{}) {
 		spec.DataScope = &c.DataScope

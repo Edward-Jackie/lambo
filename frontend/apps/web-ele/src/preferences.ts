@@ -12,6 +12,7 @@ export const overridesPreferences = defineOverridesPreferences({
   // overrides
   app: {
     accessMode: 'backend',
+    layout: 'sidebar-nav',
     defaultHomePath: '/business/category',
     enableRefreshToken: false,
     name: import.meta.env.VITE_APP_TITLE,

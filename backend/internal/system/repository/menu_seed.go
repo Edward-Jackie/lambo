@@ -25,13 +25,14 @@ const (
 
 // MenuSeedDefinition 是生成器和后端运维命令共用的种子身份。
 type MenuSeedDefinition struct {
-	Domain     string `json:"domain"`
-	Name       string `json:"name"`
-	Title      string `json:"title"`
-	RouteName  string `json:"routeName"`
-	Permission string `json:"permission"`
-	Path       string `json:"path,omitempty"`
-	Component  string `json:"component,omitempty"`
+	ParentRouteName string `json:"parentRouteName,omitempty"`
+	Domain          string `json:"domain"`
+	Name            string `json:"name"`
+	Title           string `json:"title"`
+	RouteName       string `json:"routeName"`
+	Permission      string `json:"permission"`
+	Path            string `json:"path,omitempty"`
+	Component       string `json:"component,omitempty"`
 }
 
 func iamMarked(tx *gorm.DB, key string) (bool, error) {
@@ -44,6 +45,9 @@ func iamMarked(tx *gorm.DB, key string) (bool, error) {
 func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition, confirmNew bool) (string, error) {
 	if (spec.Domain != "business" && spec.Domain != "system") || !iamCodePattern.MatchString(spec.Name) || !iamCodePattern.MatchString(spec.RouteName) || spec.Title == "" || spec.Permission == "" {
 		return "", iamInvalid("菜单种子定义无效")
+	}
+	if spec.ParentRouteName != "" && (!iamCodePattern.MatchString(spec.ParentRouteName) || spec.ParentRouteName == spec.RouteName) {
+		return "", iamInvalid("菜单上级路由名称无效")
 	}
 	hash := fmt.Sprintf("%x", md5.Sum([]byte("menu-seed:"+spec.Domain+":"+spec.Name)))
 	key := "menu-seed-v3:" + hash
@@ -181,9 +185,13 @@ func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition,
 		if err := upgradeIAMSequences(tx); err != nil {
 			return err
 		}
+		parentID, err := seedParent(tx, menus, spec, admin.ID)
+		if err != nil {
+			return err
+		}
 		icon := "lucide:folder"
 		page := model.SystemMenu{
-			Name: spec.Title, Kind: model.MenuPage, Enabled: true,
+			Name: spec.Title, Kind: model.MenuPage, ParentId: float64(parentID), Enabled: true,
 			RouteName: &spec.RouteName, Path: &path, Component: &component, Permission: &pageCode, Icon: &icon,
 		}
 		if err := r.createSeedMenus(tx, &page, buttons, admin.ID); err != nil {

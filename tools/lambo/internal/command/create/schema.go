@@ -18,15 +18,16 @@ import (
 
 // Spec 是当前开发期生成契约，不替代后续字典后台与枚举发布模型。
 type Spec struct {
-	DataScope  *contract.DataScopeDef `json:"dataScope,omitempty"`
-	Page       *contract.PageDef      `json:"page,omitempty"`
-	Name       string                 `json:"name"`
-	Domain     string                 `json:"domain"`
-	Title      string                 `json:"title"`
-	API        string                 `json:"api"`
-	Permission string                 `json:"permission"`
-	IDType     string                 `json:"idType"`
-	Fields     []Field                `json:"fields"`
+	ParentRouteName string                 `json:"parentRouteName,omitempty"`
+	DataScope       *contract.DataScopeDef `json:"dataScope,omitempty"`
+	Page            *contract.PageDef      `json:"page,omitempty"`
+	Name            string                 `json:"name"`
+	Domain          string                 `json:"domain"`
+	Title           string                 `json:"title"`
+	API             string                 `json:"api"`
+	Permission      string                 `json:"permission"`
+	IDType          string                 `json:"idType"`
+	Fields          []Field                `json:"fields"`
 }
 
 type Field struct {
@@ -54,6 +55,7 @@ type templateData struct {
 func (data templateData) MenuSeedMetadata() map[string]string {
 	page := data.MenuPage()
 	result := map[string]string{"domain": data.Domain, "name": data.Name, "title": data.Title, "routeName": page.RouteName, "permission": data.Permission}
+	result["parentRouteName"] = data.MenuParent()
 	if data.Page != nil {
 		result["path"], result["component"] = page.Path, page.Component
 	}
@@ -71,12 +73,18 @@ func (s Spec) validateScope() error {
 	return s.DataScope.ValidateCRUD(fields)
 }
 
-func (s Spec) MenuPage() contract.PageDef {
-	if s.Page != nil {
-		return *s.Page
+func (s Spec) MenuParent() string {
+	if s.ParentRouteName != "" {
+		return s.ParentRouteName
 	}
-	path := "/business/" + s.Name
-	return contract.PageDef{Path: path, RouteName: "Business" + s.StructName(), Component: path + "/index"}
+	if s.Domain == "system" {
+		return "SystemTools"
+	}
+	return "BusinessWorkspace"
+}
+
+func (s Spec) MenuPage() contract.PageDef {
+	return s.Page.MenuPage(s.Name)
 }
 
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$`)
@@ -118,6 +126,9 @@ func loadSpec(name, path string) (Spec, error) {
 	}
 	if strings.TrimSpace(spec.Title) == "" || !apiPattern.MatchString(spec.API) || !permissionPattern.MatchString(spec.Permission) {
 		return spec, fmt.Errorf("必须提供标题、以 / 开头的静态 API 路径和合法权限前缀")
+	}
+	if err := spec.Page.ValidateParentRoute(spec.MenuParent(), name); err != nil {
+		return spec, err
 	}
 	if err := spec.Page.Validate(name); err != nil {
 		return spec, err

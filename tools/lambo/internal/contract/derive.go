@@ -11,6 +11,7 @@ import (
 // Schema 是 Domain 契约的生成投影：只表达代码类型、字段配置、枚举引用与生成目标，
 // 不自行发明业务规则。它与契约版本互相引用，供生成器与 Codemap 消费。
 type Schema struct {
+	ParentRouteName      string            `json:"parentRouteName,omitempty"`
 	AccessRules          []AccessRule      `json:"accessRules,omitempty"`
 	Page                 *PageDef          `json:"page,omitempty"`
 	Workflow             *WorkflowDef      `json:"workflow,omitempty"`
@@ -81,9 +82,10 @@ func (c *Contract) Hash() string {
 func (c *Contract) Derive() Schema {
 	enums := c.EnumMap()
 	schema := Schema{
-		AccessRules: c.AccessRules,
-		Page:        c.Page,
-		Workflow:    c.Workflow, TransactionRules: c.TransactionRules, ConcurrencyScenarios: c.ConcurrencyScenarios(),
+		ParentRouteName: c.ParentRouteName,
+		AccessRules:     c.AccessRules,
+		Page:            c.Page,
+		Workflow:        c.Workflow, TransactionRules: c.TransactionRules, ConcurrencyScenarios: c.ConcurrencyScenarios(),
 		ContractVersion: c.Version,
 		ContractHash:    c.Hash(),
 		Name:            c.Name,

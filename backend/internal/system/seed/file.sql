@@ -1,5 +1,5 @@
 -- Lambo 菜单种子 v3
--- Lambo 菜单定义 {"domain":"system","name":"file","permission":"system:file","routeName":"BusinessFile","title":"文件管理"}
+-- Lambo 菜单定义 {"domain":"system","name":"file","parentRouteName":"SystemTools","permission":"system:file","routeName":"BusinessFile","title":"文件管理"}
 -- 后端只读取菜单定义，由 IAM 校验后落库；下方 SQL 用于预览。
 -- 执行方式：lambo db seed file
 -- 文件模块的按钮权限是 upload/download/delete，由模块注册目录决定，

@@ -11,7 +11,7 @@ import (
 
 const iamSequenceUpgradeKey = "rbac-sequences-v2"
 
-// UpgradeIAM 前移旧库序列，保留既有 ID、授权和已预留的序列值。
+// UpgradeIAM 在同一 IAM 锁内升级序列与内置侧栏结构。
 func (r *AuthRepository) UpgradeIAM(ctx context.Context) error {
 	var hasMarkers bool
 	if err := r.db.WithContext(ctx).Raw("SELECT to_regclass(?) IS NOT NULL", (model.IAMMigration{}).TableName()).Scan(&hasMarkers).Error; err != nil || !hasMarkers {
@@ -22,7 +22,10 @@ func (r *AuthRepository) UpgradeIAM(ctx context.Context) error {
 		if err != nil || !initialized {
 			return err
 		}
-		return upgradeIAMSequences(tx)
+		if err := upgradeIAMSequences(tx); err != nil {
+			return err
+		}
+		return r.upgradeSidebar(tx)
 	})
 }
 

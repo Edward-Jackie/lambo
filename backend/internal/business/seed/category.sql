@@ -1,5 +1,5 @@
 -- Lambo 菜单种子 v3
--- Lambo 菜单定义 {"domain":"business","name":"category","permission":"catalog:category","routeName":"BusinessCategory","title":"分类管理"}
+-- Lambo 菜单定义 {"domain":"business","name":"category","parentRouteName":"BusinessWorkspace","permission":"catalog:category","routeName":"BusinessCategory","title":"分类管理"}
 -- 后端只读取菜单定义，由 IAM 校验后落库；下方 SQL 用于预览。
 -- 执行方式：lambo db seed category
 
@@ -15,10 +15,11 @@ WITH applied AS (
     ON CONFLICT (key) DO NOTHING
     RETURNING key
 ), page AS (
-    INSERT INTO system_menu (name, kind, parent_id, route_name, path, component, permission, icon, sort, enabled, created_at, updated_at)
-    SELECT '分类管理', 'page', 0, 'BusinessCategory', '/business/category', '/business/category/index', 'catalog:category:query', 'lucide:folder', 0, true, now(), now()
-    FROM applied
-    WHERE NOT EXISTS (SELECT 1 FROM system_menu WHERE path = '/business/category')
+    INSERT INTO system_menu (name, kind, sort, route_name, path, component, permission, icon, parent_id, enabled, created_at, updated_at)
+    SELECT '分类管理', 'page', 0, 'BusinessCategory', '/business/category', '/business/category/index', 'catalog:category:query', 'lucide:folder', parent.id, true, now(), now()
+    FROM applied CROSS JOIN system_menu parent
+    WHERE parent.kind = 'directory' AND parent.enabled AND parent.route_name = 'BusinessWorkspace'
+      AND NOT EXISTS (SELECT 1 FROM system_menu WHERE path = '/business/category')
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE route_name = 'BusinessCategory')
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE component = '/business/category/index')
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE permission = 'catalog:category:query')

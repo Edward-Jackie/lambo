@@ -19,6 +19,7 @@ import (
 // Contract 覆盖 plan.md 12.2 的必要维度：标识与版本、领域边界、字段、枚举、动作与状态、
 // 前后端接口、数据范围与验收场景。普通 CRUD 可不定义动作，标记为「不适用」。
 type Contract struct {
+	ParentRouteName  string            `json:"parentRouteName,omitempty"`
 	AccessRules      []AccessRule      `json:"accessRules,omitempty"`
 	Page             *PageDef          `json:"page,omitempty"`
 	Workflow         *WorkflowDef      `json:"workflow,omitempty"`
@@ -184,6 +185,9 @@ func (c *Contract) Validate() error {
 		if err := c.validateCRUDScope(); err != nil {
 			return err
 		}
+	}
+	if err := c.Page.ValidateParentRoute(c.ParentRouteName, c.Name); err != nil {
+		return err
 	}
 	if err := c.Page.Validate(c.Name); err != nil {
 		return err
