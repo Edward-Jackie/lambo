@@ -125,7 +125,7 @@ func provideDb(conf *viper.Viper, logger *log.Logger) (*gorm.DB, func(), error) 
 	}
 	if err := platformdatabase.Migrate(ctx, db,
 		// 账号、会话与 IAM 骨架。
-		&sysmodel.Session{}, &sysmodel.SystemUser{}, &sysmodel.SystemRole{}, &sysmodel.SystemMenu{},
+		&sysmodel.AccountProfile{}, &sysmodel.Session{}, &sysmodel.SystemUser{}, &sysmodel.SystemRole{}, &sysmodel.SystemMenu{},
 		&sysmodel.AccountRole{}, &sysmodel.RoleMenu{}, &sysmodel.RoleDelegableMenu{}, &sysmodel.AccountCredentialHolder{}, &sysmodel.IAMMigration{},
 		// 部门、岗位、数据范围。
 		&sysmodel.SystemDept{}, &sysmodel.SystemPost{}, &sysmodel.AccountPost{},

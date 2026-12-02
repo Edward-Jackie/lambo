@@ -126,7 +126,10 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (str
 	}
 	token := base64.RawURLEncoding.EncodeToString(value)
 	session := &model.Session{TokenHash: hashToken(token), AccountID: account.ID, ExpiresAt: time.Now().UTC().Add(model.SessionLifetime)}
-	if err := s.repository.SaveSession(ctx, session); err != nil {
+	if err := s.repository.SaveSession(ctx, session, account.PasswordHash); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", ErrUnauthenticated
+		}
 		return "", err
 	}
 	return token, nil

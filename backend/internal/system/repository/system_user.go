@@ -193,6 +193,9 @@ func (r *systemUserRepository) DeleteSystemUser(ctx context.Context, id uint64) 
 		if err := tx.Where("account_id=? OR holder_id=?", id, id).Delete(&model.AccountCredentialHolder{}).Error; err != nil {
 			return err
 		}
+		if err := tx.Where("account_id=?", id).Delete(&model.AccountProfile{}).Error; err != nil {
+			return err
+		}
 		return tx.Delete(&item).Error
 	})
 }

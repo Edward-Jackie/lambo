@@ -28,11 +28,11 @@ const tabsValue = defineModel<string | undefined>('modelValue', {
 </script>
 <template>
   <Page auto-content-height>
-    <div class="flex size-full">
-      <Card class="w-1/6 flex-none">
-        <div class="mt-4 flex-col-center h-40 gap-4">
+    <div class="flex min-h-full flex-col gap-4 md:flex-row">
+      <Card class="w-full shrink-0 md:w-52">
+        <div class="mt-4 flex-col-center md:h-40 gap-4">
           <VbenAvatar
-            :src="userInfo?.avatar ?? preferences.app.defaultAvatar"
+            :src="userInfo?.avatar || preferences.app.defaultAvatar"
             class="size-20"
           />
           <span class="text-lg font-semibold">
@@ -44,7 +44,7 @@ const tabsValue = defineModel<string | undefined>('modelValue', {
         </div>
         <Separator class="my-4" />
         <Tabs v-model="tabsValue" orientation="vertical" class="m-4">
-          <TabsList class="grid w-full grid-cols-1 bg-card">
+          <TabsList class="grid w-full grid-cols-2 bg-card md:grid-cols-1">
             <TabsTrigger
               v-for="tab in tabs"
               :key="tab.value"
@@ -56,7 +56,7 @@ const tabsValue = defineModel<string | undefined>('modelValue', {
           </TabsList>
         </Tabs>
       </Card>
-      <Card class="ml-4 w-5/6 flex-auto p-8">
+      <Card class="min-w-0 flex-1 p-4 md:p-8">
         <slot name="content"></slot>
       </Card>
     </div>

@@ -30,6 +30,8 @@ func (h *AuthHandler) RegisterRoutes(router *gin.Engine) {
 	router.POST("/api/auth/logout", h.Logout)
 	group := router.Group("/api", h.RequireSession())
 	group.GET("/user/info", h.Info)
+	group.PUT("/user/profile", h.saveProfile)
+	group.PUT("/user/password", h.changePassword)
 	group.GET("/auth/codes", h.Codes)
 	group.GET("/menu/all", h.Menus)
 	group.GET("/system/options", h.Options)
@@ -94,6 +96,11 @@ func (h *AuthHandler) Authorize(ctx *gin.Context, code string) bool {
 
 func (h *AuthHandler) Info(ctx *gin.Context) {
 	account := currentAccount(ctx)
+	profile, err := h.auth.Profile(ctx.Request.Context(), account.ID)
+	if err != nil {
+		h.actionError(ctx, err)
+		return
+	}
 	roles := make([]string, 0)
 	for _, role := range account.Roles {
 		roles = append(roles, role.Code)
@@ -107,7 +114,7 @@ func (h *AuthHandler) Info(ctx *gin.Context) {
 	}
 	resp.HandleSuccess(ctx, gin.H{
 		"userId": strconv.FormatUint(account.ID, 10), "username": account.Username,
-		"realName": account.RealName, "roles": roles, "avatar": "",
+		"realName": account.RealName, "roles": roles, "avatar": profile.Avatar, "email": profile.Email, "introduction": profile.Introduction,
 		"homePath": home, "desc": "Lambo 管理后台", "token": "",
 	})
 }

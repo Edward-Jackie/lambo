@@ -29,7 +29,16 @@ async function generateAccess(options: GenerateMenuAndRoutesOptions) {
         duration: 1500,
         message: `${$t('common.loadingMenu')}...`,
       });
-      return await getAllMenusApi();
+      const menus = await getAllMenusApi();
+      return [
+        ...menus,
+        {
+          name: 'Profile',
+          path: '/profile',
+          component: '/_core/profile/index',
+          meta: { title: '个人中心', hideInMenu: true },
+        },
+      ];
     },
     // 可以指定没有权限跳转403页面
     forbiddenComponent,

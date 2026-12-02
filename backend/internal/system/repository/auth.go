@@ -23,8 +23,16 @@ func (r *AuthRepository) CreateAccount(ctx context.Context, account *model.Accou
 	return r.db.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "username"}}, DoNothing: true}).Create(account).Error
 }
 
-func (r *AuthRepository) SaveSession(ctx context.Context, session *model.Session) error {
+func (r *AuthRepository) SaveSession(ctx context.Context, session *model.Session, authenticatedHash string) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 与改密争用同一账号行，避免旧密码登录在撤销会话后才落库。
+		var current model.Account
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "enabled", "password_hash").First(&current, session.AccountID).Error; err != nil {
+			return err
+		}
+		if !current.Enabled || current.PasswordHash != authenticatedHash {
+			return gorm.ErrRecordNotFound
+		}
 		if err := tx.Where("expires_at <= ?", time.Now().UTC()).Delete(&model.Session{}).Error; err != nil {
 			return err
 		}

@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS system_account_profile (
+ account_id BIGINT UNSIGNED PRIMARY KEY NOT NULL,
+ email VARCHAR(254) NOT NULL,
+ introduction VARCHAR(500) NOT NULL,
+ avatar TEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
