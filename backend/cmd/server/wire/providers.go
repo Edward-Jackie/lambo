@@ -12,6 +12,7 @@ import (
 	syshandler "github.com/Edward-Jackie/lambo/backend/internal/system/handler"
 	sysmodel "github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	sysrepository "github.com/Edward-Jackie/lambo/backend/internal/system/repository"
+	sysservice "github.com/Edward-Jackie/lambo/backend/internal/system/service"
 	"github.com/Edward-Jackie/lambo/backend/pkg/log"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/viper"
@@ -40,18 +41,20 @@ func provideEngine(
 	configHandler *syshandler.ConfigHandler,
 	auditHandler *syshandler.AuditHandler,
 	fileHandler *syshandler.FileHandler,
+	jobs *sysservice.JobService,
+	jobHandler *syshandler.JobHandler,
 	db *gorm.DB,
-) (*gin.Engine, error) {
+) (*gin.Engine, func(), error) {
 	if logger == nil || authHandler == nil || categoryHandler == nil || leaveRequestHandler == nil ||
 		userHandler == nil || roleHandler == nil || menuHandler == nil || deptHandler == nil ||
 		postHandler == nil || dataScopeHandler == nil || dictHandler == nil ||
-		configHandler == nil || auditHandler == nil || fileHandler == nil || db == nil {
-		return nil, fmt.Errorf("HTTP 服务缺少认证、业务模块或数据库依赖")
+		configHandler == nil || auditHandler == nil || fileHandler == nil || jobs == nil || jobHandler == nil || db == nil {
+		return nil, nil, fmt.Errorf("HTTP 服务缺少认证、业务模块或数据库依赖")
 	}
 	// 就绪检查使用真实连接池 Ping，未注入时 /readyz 会一直报告 degraded。
 	sqlDB, err := db.DB()
 	if err != nil {
-		return nil, fmt.Errorf("读取数据库连接池失败：%w", err)
+		return nil, nil, fmt.Errorf("读取数据库连接池失败：%w", err)
 	}
 	r := httpserver.NewEngineWithChecks(httpserver.PingFromDB(sqlDB))
 	authHandler.RegisterRoutes(r)
@@ -61,20 +64,21 @@ func provideEngine(
 		categoryHandler, leaveRequestHandler,
 		userHandler, roleHandler, menuHandler,
 		deptHandler, postHandler, dataScopeHandler,
-		dictHandler, configHandler, auditHandler, fileHandler,
+		dictHandler, configHandler, auditHandler, fileHandler, jobHandler,
 	}
 	for _, registrar := range registrars {
 		if err := registrar.RegisterRoutes(group, authHandler.Authorize); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	group.POST("/api/system/users/:id/password", authHandler.RequireCode(sysmodel.PermissionUserPassword), userHandler.ResetPassword)
-	return r, nil
+	return r, jobs.Start(), nil
 }
 
 // provideMenuCatalog 汇集已装配模块的页面和权限定义；授权关系仍由数据库维护。
 func provideMenuCatalog() sysmodel.MenuCatalog {
 	modules := []sysmodel.MenuRegistration{
+		sysmodel.JobMenu(),
 		bizhandler.CategoryMenuRegistration(),
 		bizhandler.LeaveRequestMenuRegistration(),
 	}
@@ -132,7 +136,7 @@ func provideDb(conf *viper.Viper, logger *log.Logger) (*gorm.DB, func(), error) 
 		&sysmodel.RoleDept{},
 		// 字典、参数、日志审计与文件。
 		&sysmodel.DictType{}, &sysmodel.DictItem{}, &sysmodel.SystemConfig{},
-		&sysmodel.AuditLog{}, &sysmodel.SystemFile{},
+		&sysmodel.ScheduledJob{}, &sysmodel.JobRun{}, &sysmodel.AuditLog{}, &sysmodel.SystemFile{},
 		// 业务模块。
 		&bizmodel.Category{}, &bizmodel.LeaveRequest{},
 	); err != nil {

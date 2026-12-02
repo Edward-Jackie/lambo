@@ -76,12 +76,16 @@ func NewWire(viperViper *viper.Viper, logger *log.Logger) (*gin.Engine, func(), 
 	fileRepository := repository.NewFileRepository(repositoryRepository)
 	fileService := service.NewFileService(service3, fileRepository, viperViper)
 	fileHandler := handler.NewFileHandler(handlerHandler, fileService)
-	engine, err := provideEngine(logger, authHandler, categoryHandler, leaveRequestHandler, systemUserHandler, systemRoleHandler, systemMenuHandler, systemDeptHandler, systemPostHandler, systemDataScopeHandler, dictHandler, configHandler, auditHandler, fileHandler, db)
+	jobRepository := repository.NewJobRepository(db)
+	jobService := service.NewJobService(jobRepository, logger)
+	jobHandler := handler.NewJobHandler(handlerHandler, jobService)
+	engine, cleanup2, err := provideEngine(logger, authHandler, categoryHandler, leaveRequestHandler, systemUserHandler, systemRoleHandler, systemMenuHandler, systemDeptHandler, systemPostHandler, systemDataScopeHandler, dictHandler, configHandler, auditHandler, fileHandler, jobService, jobHandler, db)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
 	return engine, func() {
+		cleanup2()
 		cleanup()
 	}, nil
 }
@@ -92,9 +96,9 @@ var ServerSet = wire.NewSet(provideEngine)
 
 var RepositorySet = wire.NewSet(
 	provideDb,
-	provideMenuCatalog, repository.NewRepository, repository.NewAuthRepository, repository.NewSystemUserRepository, repository.NewSystemRoleRepository, repository.NewSystemMenuRepository, repository.NewSystemDeptRepository, repository.NewSystemPostRepository, repository.NewDataScopeConfigRepository, repository.NewDictRepository, repository.NewConfigRepository, repository.NewAuditRepository, repository.NewFileRepository, repository2.NewRepository, repository2.NewCategoryRepository, repository2.NewLeaveRequestRepository,
+	provideMenuCatalog, repository.NewRepository, repository.NewAuthRepository, repository.NewSystemUserRepository, repository.NewSystemRoleRepository, repository.NewSystemMenuRepository, repository.NewSystemDeptRepository, repository.NewSystemPostRepository, repository.NewDataScopeConfigRepository, repository.NewDictRepository, repository.NewConfigRepository, repository.NewAuditRepository, repository.NewFileRepository, repository.NewJobRepository, repository2.NewRepository, repository2.NewCategoryRepository, repository2.NewLeaveRequestRepository,
 )
 
-var ServiceSet = wire.NewSet(service.NewService, service.NewAuthService, service.NewSystemUserService, service.NewSystemRoleService, service.NewSystemMenuService, service.NewSystemDeptService, service.NewSystemPostService, service.NewDataScopeService, service.NewDictService, service.NewConfigService, service.NewAuditService, service.NewFileService, service2.NewService, service2.NewCategoryService, service2.NewLeaveRequestService)
+var ServiceSet = wire.NewSet(service.NewService, service.NewAuthService, service.NewSystemUserService, service.NewSystemRoleService, service.NewSystemMenuService, service.NewSystemDeptService, service.NewSystemPostService, service.NewDataScopeService, service.NewDictService, service.NewConfigService, service.NewAuditService, service.NewFileService, service.NewJobService, service2.NewService, service2.NewCategoryService, service2.NewLeaveRequestService)
 
-var HandlerSet = wire.NewSet(handler.NewHandler, handler.NewAuthHandler, handler.NewSystemUserHandler, handler.NewSystemRoleHandler, handler.NewSystemMenuHandler, handler.NewSystemDeptHandler, handler.NewSystemPostHandler, handler.NewSystemDataScopeHandler, handler.NewDictHandler, handler.NewConfigHandler, handler.NewAuditHandler, handler.NewFileHandler, handler2.NewHandler, handler2.NewCategoryHandler, handler2.NewLeaveRequestHandler)
+var HandlerSet = wire.NewSet(handler.NewHandler, handler.NewAuthHandler, handler.NewSystemUserHandler, handler.NewSystemRoleHandler, handler.NewSystemMenuHandler, handler.NewSystemDeptHandler, handler.NewSystemPostHandler, handler.NewSystemDataScopeHandler, handler.NewDictHandler, handler.NewConfigHandler, handler.NewAuditHandler, handler.NewFileHandler, handler.NewJobHandler, handler2.NewHandler, handler2.NewCategoryHandler, handler2.NewLeaveRequestHandler)

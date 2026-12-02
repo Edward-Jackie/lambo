@@ -34,6 +34,7 @@ var RepositorySet = wire.NewSet(
 	sysrepository.NewConfigRepository,
 	sysrepository.NewAuditRepository,
 	sysrepository.NewFileRepository,
+	sysrepository.NewJobRepository,
 	bizrepository.NewRepository,
 	bizrepository.NewCategoryRepository,
 	// 部门申请审批流程示例。
@@ -53,6 +54,7 @@ var ServiceSet = wire.NewSet(
 	sysservice.NewConfigService,
 	sysservice.NewAuditService,
 	sysservice.NewFileService,
+	sysservice.NewJobService,
 	bizservice.NewService,
 	bizservice.NewCategoryService,
 	bizservice.NewLeaveRequestService,
@@ -71,6 +73,7 @@ var HandlerSet = wire.NewSet(
 	syshandler.NewConfigHandler,
 	syshandler.NewAuditHandler,
 	syshandler.NewFileHandler,
+	syshandler.NewJobHandler,
 	bizhandler.NewHandler,
 	bizhandler.NewCategoryHandler,
 	bizhandler.NewLeaveRequestHandler,
