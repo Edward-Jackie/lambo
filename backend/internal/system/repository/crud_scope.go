@@ -24,7 +24,12 @@ func CRUDOwnership(ctx context.Context, db *gorm.DB, permission string) (*uint64
 	if scope.DeptID != 0 {
 		dept = &scope.DeptID
 	}
-	proposed := db.Table("(SELECT ?::bigint AS created_by, ?::bigint AS dept_id) AS ownership", scope.ActorID, dept)
+	ownership := "(SELECT ? AS created_by, ? AS dept_id) AS ownership"
+	if db.Dialector.Name() == "postgres" {
+		// PostgreSQL 的预编译参数需要明确可空归属列的类型。
+		ownership = "(SELECT ?::bigint AS created_by, ?::bigint AS dept_id) AS ownership"
+	}
+	proposed := db.Table(ownership, scope.ActorID, dept)
 	query, err := ApplyCRUDScope(ctx, proposed, permission)
 	if err != nil {
 		return nil, nil, err

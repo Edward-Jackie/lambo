@@ -91,7 +91,7 @@ func runMigrations(args []string) error {
 	}
 	// 迁移是短命令，使用无输出 logger，避免额外创建日志文件。
 	logger := &log.Logger{Logger: zap.NewNop()}
-	db, cleanup, err := platformdatabase.NewDb(conf, logger)
+	db, cleanup, err := platformdatabase.NewScriptDb(conf, logger)
 	if err != nil {
 		return err
 	}

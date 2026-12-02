@@ -50,10 +50,10 @@ func deptTreeExpr(column clause.Column, deptID uint64, ancestors string) clause.
 	if deptID == 0 {
 		return clause.Expr{SQL: "1 = 0"}
 	}
-	prefix := ancestorPrefix(ancestors, deptID) + "%"
+	prefix := ancestorPrefix(ancestors, deptID)
 	return clause.Expr{
-		SQL:  "? IN (SELECT id FROM system_dept WHERE id = ? OR (ancestors || ',') LIKE ?)",
-		Vars: []interface{}{column, deptID, prefix},
+		SQL:  "? IN (SELECT id FROM system_dept WHERE id = ? OR ancestors = ? OR ancestors LIKE ?)",
+		Vars: []interface{}{column, deptID, strings.TrimSuffix(prefix, ","), prefix + "%"},
 	}
 }
 

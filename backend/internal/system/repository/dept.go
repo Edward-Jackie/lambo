@@ -321,13 +321,13 @@ func checkDeptMove(tx *gorm.DB, ctx context.Context, item model.SystemDept, pare
 		ExecutionRequired bool
 	}
 	if len(newAncestors) > 0 {
-		err = tx.Raw(`WITH grants AS (
+		err = tx.Raw(`WITH menu_grants AS (
 		SELECT role_id,menu_id,false AS delegation FROM lambo_role_menus
 		UNION ALL SELECT role_id,menu_id,true FROM lambo_role_delegable_menus)
-		SELECT m.permission AS code, bool_or(g.delegation OR a.id=? OR EXISTS(
-			SELECT 1 FROM lambo_account_credential_holders h WHERE h.account_id=a.id AND h.holder_id=?)) AS execution_required
+		SELECT m.permission AS code, MAX(CASE WHEN g.delegation OR a.id=? OR EXISTS(
+			SELECT 1 FROM lambo_account_credential_holders h WHERE h.account_id=a.id AND h.holder_id=?) THEN 1 ELSE 0 END) AS execution_required
 		FROM lambo_accounts a JOIN lambo_account_roles ar ON ar.account_id=a.id
-		JOIN system_role r ON r.id=ar.role_id JOIN grants g ON g.role_id=r.id
+		JOIN system_role r ON r.id=ar.role_id JOIN menu_grants g ON g.role_id=r.id
 		JOIN system_menu m ON m.id=g.menu_id
 		WHERE a.dept_id IN ? AND r.data_scope=? AND m.permission IS NOT NULL
 		GROUP BY m.permission`, actor.ID, actor.ID, newAncestors, model.DataScopeDeptAndChild).Scan(&grants).Error

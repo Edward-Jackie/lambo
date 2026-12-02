@@ -116,7 +116,8 @@ func provideDb(conf *viper.Viper, logger *log.Logger) (*gorm.DB, func(), error) 
 	if !conf.GetBool("data.auto_migrate") {
 		return db, cleanup, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// 自动迁移逐表检查列和索引，远程数据库的元数据往返需要与迁移命令相当的时间。
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	if err := sysrepository.CheckUsernameUpgrade(ctx, db); err != nil {
 		cleanup()
@@ -128,7 +129,7 @@ func provideDb(conf *viper.Viper, logger *log.Logger) (*gorm.DB, func(), error) 
 		&sysmodel.AccountRole{}, &sysmodel.RoleMenu{}, &sysmodel.RoleDelegableMenu{}, &sysmodel.AccountCredentialHolder{}, &sysmodel.IAMMigration{},
 		// 部门、岗位、数据范围。
 		&sysmodel.SystemDept{}, &sysmodel.SystemPost{}, &sysmodel.AccountPost{},
-		&sysmodel.RoleDept{}, &sysmodel.DataScopeConfig{},
+		&sysmodel.RoleDept{},
 		// 字典、参数、日志审计与文件。
 		&sysmodel.DictType{}, &sysmodel.DictItem{}, &sysmodel.SystemConfig{},
 		&sysmodel.AuditLog{}, &sysmodel.SystemFile{},

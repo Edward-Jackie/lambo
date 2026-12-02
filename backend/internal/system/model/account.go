@@ -49,7 +49,7 @@ func (a *Account) Scope() ScopeContext {
 
 // Session 仅持久化令牌摘要，登出后立即撤销服务端会话。
 type Session struct {
-	TokenHash string    `gorm:"size:64;primaryKey" json:"-"`
+	TokenHash string    `gorm:"size:64;primaryKey;not null" json:"-"`
 	AccountID uint64    `gorm:"not null;index"`
 	ExpiresAt time.Time `gorm:"not null;index"`
 	CreatedAt time.Time

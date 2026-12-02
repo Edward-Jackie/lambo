@@ -292,8 +292,11 @@ func rememberCredential(tx *gorm.DB, ctx context.Context, id uint64) error {
 		}
 	}
 	return tx.Exec(`INSERT INTO lambo_account_credential_holders(account_id,holder_id)
-   SELECT ?::bigint,?::bigint UNION SELECT ?::bigint,holder_id FROM lambo_account_credential_holders WHERE account_id=?
-   ON CONFLICT DO NOTHING`, id, actor, id, actor).Error
+		SELECT ?, sources.holder_id FROM (
+			SELECT ? AS holder_id UNION SELECT holder_id FROM lambo_account_credential_holders WHERE account_id=?
+		) sources
+		LEFT JOIN lambo_account_credential_holders existing ON existing.account_id=? AND existing.holder_id=sources.holder_id
+		WHERE existing.account_id IS NULL`, id, actor, actor, id).Error
 }
 
 func accountGains(tx *gorm.DB, prev, after *model.Account) error {

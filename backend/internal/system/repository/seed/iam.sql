@@ -1,22 +1,24 @@
--- 系统初始化数据：角色与菜单骨架。
--- 只放稳定数据；按钮由 PermissionCatalog 在启动时派生，账号密码依赖运行时哈希，均不在此文件。
--- 若已通过 docs/init.sql 写入骨架，首次启动仅继续处理按钮、授权和账号。
+-- 基础角色与菜单骨架使用数据库分配的主键。旧库已有基础种子时保留原值。
+INSERT INTO system_role (code, name, enabled, created_at, updated_at)
+SELECT roles.code, roles.name, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+FROM (
+    SELECT 'admin' AS code, '管理员' AS name
+    UNION ALL SELECT 'reader', '只读用户'
+) roles
+WHERE NOT EXISTS (SELECT 1 FROM lambo_iam_migrations m WHERE m.key = 'rbac-base-sql-v1');
 
-INSERT INTO system_role (code, name, enabled, remark, created_at, updated_at)
-SELECT role.code, role.name, true, NULL, now(), now()
-FROM (VALUES ('admin', '管理员'), ('reader', '只读用户')) AS role(code, name)
-WHERE NOT EXISTS (SELECT 1 FROM lambo_iam_migrations WHERE key = 'rbac-base-sql-v1');
+INSERT INTO system_menu (name, kind, parent_id, route_name, path, icon, sort, enabled, created_at, updated_at)
+SELECT '系统管理', 'directory', 0, 'SystemManagement', '/business/system', 'lucide:settings', 20, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+WHERE NOT EXISTS (SELECT 1 FROM lambo_iam_migrations m WHERE m.key = 'rbac-base-sql-v1');
 
-INSERT INTO system_menu (id, name, kind, parent_id, route_name, path, component, permission, icon, sort, enabled, created_at, updated_at)
-SELECT CASE WHEN menu.kind = 'directory' THEN directory.id ELSE nextval(pg_get_serial_sequence('system_menu', 'id')) END,
-       menu.name, menu.kind, CASE WHEN menu.under_system THEN directory.id ELSE 0 END,
-       menu.route_name, menu.path, menu.component, menu.permission, menu.icon, menu.sort, true, now(), now()
-FROM (SELECT nextval(pg_get_serial_sequence('system_menu', 'id')) AS id) AS directory
-CROSS JOIN (VALUES
-    ('系统管理', 'directory', false, 'SystemManagement', '/business/system', NULL, NULL, 'lucide:settings', 20),
-    ('分类管理', 'page', false, 'BusinessCategory', '/business/category', '/business/category/index', 'catalog:category:query', 'lucide:folder', 0),
-    ('用户管理', 'page', true, 'BusinessSystemUser', '/business/system-user', '/business/system-user/index', 'system:user:query', 'lucide:users', 1),
-    ('角色管理', 'page', true, 'BusinessSystemRole', '/business/system-role', '/business/system-role/index', 'system:role:query', 'lucide:shield', 2),
-    ('菜单管理', 'page', true, 'BusinessSystemMenu', '/business/system-menu', '/business/system-menu/index', 'system:menu:query', 'lucide:menu', 3)
-) AS menu(name, kind, under_system, route_name, path, component, permission, icon, sort)
-WHERE NOT EXISTS (SELECT 1 FROM lambo_iam_migrations WHERE key = 'rbac-base-sql-v1');
+INSERT INTO system_menu (name, kind, parent_id, route_name, path, component, permission, icon, sort, enabled, created_at, updated_at)
+SELECT pages.name, 'page', CASE WHEN pages.under_system THEN directory.id ELSE 0 END,
+       pages.route_name, pages.path, pages.component, pages.permission, pages.icon, pages.sort, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+FROM (SELECT id FROM system_menu WHERE kind = 'directory' AND route_name = 'SystemManagement' ORDER BY id DESC LIMIT 1) directory
+CROSS JOIN (
+    SELECT '分类管理' AS name, false AS under_system, 'BusinessCategory' AS route_name, '/business/category' AS path, '/business/category/index' AS component, 'catalog:category:query' AS permission, 'lucide:folder' AS icon, 0 AS sort
+    UNION ALL SELECT '用户管理', true, 'BusinessSystemUser', '/business/system-user', '/business/system-user/index', 'system:user:query', 'lucide:users', 1
+    UNION ALL SELECT '角色管理', true, 'BusinessSystemRole', '/business/system-role', '/business/system-role/index', 'system:role:query', 'lucide:shield', 2
+    UNION ALL SELECT '菜单管理', true, 'BusinessSystemMenu', '/business/system-menu', '/business/system-menu/index', 'system:menu:query', 'lucide:menu', 3
+) pages
+WHERE NOT EXISTS (SELECT 1 FROM lambo_iam_migrations m WHERE m.key = 'rbac-base-sql-v1');

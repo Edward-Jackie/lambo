@@ -37,7 +37,7 @@ type MenuSeedDefinition struct {
 
 func iamMarked(tx *gorm.DB, key string) (bool, error) {
 	var count int64
-	err := tx.Model(&model.IAMMigration{}).Where("key = ?", key).Count(&count).Error
+	err := tx.Model(&model.IAMMigration{}).Where(&model.IAMMigration{Key: key}).Count(&count).Error
 	return count > 0, err
 }
 

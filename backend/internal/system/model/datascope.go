@@ -128,8 +128,8 @@ func DataScopeFromContext(ctx context.Context) (ScopeContext, bool) {
 
 // RoleDept 是角色自定义数据范围的部门关联表。
 type RoleDept struct {
-	RoleID uint64 `gorm:"primaryKey"`
-	DeptID uint64 `gorm:"primaryKey;index"`
+	RoleID uint64 `gorm:"primaryKey;not null"`
+	DeptID uint64 `gorm:"primaryKey;not null;index"`
 }
 
 func (RoleDept) TableName() string { return "system_role_depts" }

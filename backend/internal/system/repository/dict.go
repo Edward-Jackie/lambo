@@ -304,14 +304,8 @@ func dictRepositoryError(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return model.ErrDictNotFound
 	}
-	if p1IsUniqueViolation(err) {
+	if constraintError(err) == gorm.ErrDuplicatedKey {
 		return fmt.Errorf("%w: 编码、成员稳定标识或存储值重复", model.ErrDictInvalid)
 	}
 	return err
-}
-
-// p1IsUniqueViolation 识别 PostgreSQL 唯一约束冲突，不引入新依赖。
-func p1IsUniqueViolation(err error) bool {
-	var pg interface{ SQLState() string }
-	return errors.As(err, &pg) && pg.SQLState() == "23505"
 }

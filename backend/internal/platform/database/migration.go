@@ -3,6 +3,8 @@ package database
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Edward-Jackie/lambo/backend/pkg/config"
 	"gorm.io/gorm"
 )
 
@@ -132,13 +135,36 @@ func pendingMigrations(all []Migration, applied map[int64]bool, dir string) ([]M
 	return plan, nil
 }
 
-// Run 执行全部未应用迁移，返回本次新应用的文件名列表。
-// 每个版本在自己的事务内执行并记录，失败时不会留下半应用状态。
-func (r *MigrationRunner) Run(ctx context.Context, db *gorm.DB) ([]string, error) {
+// 根目录定义版本序列。同名的方言脚本只覆盖该版本的 SQL，通用版本和自定义目录使用同一规则。
+func (r *MigrationRunner) collectForDialect(dialect string) ([]Migration, error) {
+	all, err := r.Collect()
+	if err != nil || dialect == config.Postgres {
+		return all, err
+	}
+	for i, migration := range all {
+		path := filepath.Join(r.Dir, dialect, migration.File)
+		content, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("读取方言迁移 %s：%w", path, err)
+		}
+		if strings.TrimSpace(string(content)) == "" {
+			return nil, fmt.Errorf("方言迁移 %s 为空", path)
+		}
+		all[i].SQL = string(content)
+	}
+	return all, nil
+}
+
+// Run 按版本执行并返回新应用的文件名。MySQL 的 DDL 会隐式提交，其脚本须可在中断后重跑。
+func (r *MigrationRunner) Run(ctx context.Context, db *gorm.DB) (executed []string, err error) {
 	if db == nil {
 		return nil, fmt.Errorf("数据库连接为空")
 	}
-	all, err := r.Collect()
+	dialect := db.Dialector.Name()
+	all, err := r.collectForDialect(dialect)
 	if err != nil {
 		return nil, err
 	}
@@ -146,9 +172,23 @@ func (r *MigrationRunner) Run(ctx context.Context, db *gorm.DB) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-	var executed []string
+	conn, err := pool.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	if dialect == config.MySQL {
+		if err := acquireMySQLMigrationLock(ctx, conn); err != nil {
+			return nil, err
+		}
+		defer func() { err = errors.Join(err, releaseMySQLMigrationLock(conn)) }()
+		// 提前建表，避免 MySQL 的隐式提交拆开后续纯数据迁移及其版本记录。
+		if _, err := conn.ExecContext(ctx, portableSchemaMigrationsSQL+" ENGINE=InnoDB"); err != nil {
+			return nil, fmt.Errorf("创建版本表：%w", err)
+		}
+	}
 	for {
-		file, err := r.applyNext(ctx, pool, all)
+		file, err := r.applyNext(ctx, conn, dialect, all)
 		if err != nil {
 			return executed, err
 		}
@@ -159,18 +199,61 @@ func (r *MigrationRunner) Run(ctx context.Context, db *gorm.DB) ([]string, error
 	}
 }
 
-// 版本读取、脚本执行和记录共用一个原生事务；并发迁移者拿锁后重新制定计划。
-func (r *MigrationRunner) applyNext(ctx context.Context, pool *sql.DB, all []Migration) (string, error) {
-	tx, err := pool.BeginTx(ctx, nil)
+// MySQL 命名锁属于连接；以库名计算锁名，迁移期间始终使用同一连接。
+const mysqlMigrationLockName = `SHA2(CONCAT(DATABASE(), '.lambo.database.migrate'), 256)`
+
+func acquireMySQLMigrationLock(ctx context.Context, conn *sql.Conn) error {
+	var got sql.NullInt64
+	if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK("+mysqlMigrationLockName+", 60)").Scan(&got); err != nil {
+		// 服务器可能已授予锁但客户端未收到结果，此连接不能再复用。
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		return fmt.Errorf("获取迁移锁：%w", err)
+	}
+	if !got.Valid || got.Int64 != 1 {
+		return fmt.Errorf("获取 MySQL 数据库迁移锁失败")
+	}
+	return nil
+}
+
+func releaseMySQLMigrationLock(conn *sql.Conn) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var released sql.NullInt64
+	err := conn.QueryRowContext(ctx, "SELECT RELEASE_LOCK("+mysqlMigrationLockName+")").Scan(&released)
+	if err == nil && released.Valid && released.Int64 == 1 {
+		return nil
+	}
+	// 连接关闭会释放会话锁，不能把锁状态未知的连接归还连接池。
+	_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+	if err != nil {
+		return fmt.Errorf("释放迁移锁：%w", err)
+	}
+	return fmt.Errorf("MySQL 迁移连接未持有预期的数据库锁")
+}
+
+// 在事务内重新读取版本。SQLite 创建版本表时获取写锁；PostgreSQL 沿用原事务锁。
+func (r *MigrationRunner) applyNext(ctx context.Context, conn *sql.Conn, dialect string, all []Migration) (string, error) {
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('lambo.database.migrate'))"); err != nil {
-		return "", err
+	versionParam := "?"
+	switch dialect {
+	case config.Postgres:
+		versionParam = "$1"
+		if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('lambo.database.migrate'))"); err == nil {
+			_, err = tx.ExecContext(ctx, createSchemaMigrationsSQL)
+		}
+	case config.SQLite:
+		_, err = tx.ExecContext(ctx, portableSchemaMigrationsSQL)
+	case config.MySQL:
+		// 版本表已由同一连接在命名锁内创建。
+	default:
+		return "", fmt.Errorf("迁移不支持数据库 %q", dialect)
 	}
-	if _, err = tx.ExecContext(ctx, createSchemaMigrationsSQL); err != nil {
-		return "", fmt.Errorf("创建版本表：%w", err)
+	if err != nil {
+		return "", fmt.Errorf("准备迁移版本表：%w", err)
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT version FROM schema_migrations`)
 	if err != nil {
@@ -198,10 +281,10 @@ func (r *MigrationRunner) applyNext(ctx context.Context, pool *sql.DB, all []Mig
 		return "", tx.Commit()
 	}
 	m := plan[0]
-	if _, err = tx.ExecContext(ctx, m.SQL); err != nil {
+	if err := executeMigration(ctx, tx, m.SQL); err != nil {
 		return "", fmt.Errorf("迁移 %s 执行失败：%w", m.File, err)
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations(version,applied_at) VALUES ($1,$2)`, m.Version, time.Now().UTC()); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO schema_migrations(version,applied_at) VALUES ("+versionParam+",CURRENT_TIMESTAMP)", m.Version); err != nil {
 		return "", fmt.Errorf("记录迁移版本 %d：%w", m.Version, err)
 	}
 	if err = tx.Commit(); err != nil {
@@ -210,9 +293,41 @@ func (r *MigrationRunner) applyNext(ctx context.Context, pool *sql.DB, all []Mig
 	return m.File, nil
 }
 
+// 普通脚本原样执行，保留字符串、触发器等语句中的分号。以条件注释开头的脚本按段执行，
+// 条件必须返回一个布尔值，用于缺少 ADD COLUMN / CREATE INDEX IF NOT EXISTS 的数据库。
+func executeMigration(ctx context.Context, tx *sql.Tx, script string) error {
+	const marker = "-- lambo:when "
+	body, conditional := strings.CutPrefix(strings.TrimSpace(script), marker)
+	if !conditional {
+		_, err := tx.ExecContext(ctx, script)
+		return err
+	}
+	for _, block := range strings.Split(body, "\n"+marker) {
+		check, statements, ok := strings.Cut(block, "\n")
+		if !ok || strings.TrimSpace(statements) == "" {
+			return fmt.Errorf("条件迁移缺少 SQL 语句")
+		}
+		var run bool
+		if err := tx.QueryRowContext(ctx, check).Scan(&run); err != nil {
+			return fmt.Errorf("检查迁移条件：%w", err)
+		}
+		if run {
+			if _, err := tx.ExecContext(ctx, statements); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 const createSchemaMigrationsSQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
     version BIGINT PRIMARY KEY,
     applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`
+
+const portableSchemaMigrationsSQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
+    version BIGINT NOT NULL PRIMARY KEY,
+    applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 )`
 
 // splitStatements 把 DDL 脚本拆成可逐条执行的语句：去掉 -- 注释，按分号切分。

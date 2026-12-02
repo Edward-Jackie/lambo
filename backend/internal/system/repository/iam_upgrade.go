@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
+	"github.com/Edward-Jackie/lambo/backend/pkg/config"
 	"gorm.io/gorm"
 )
 
@@ -13,8 +14,8 @@ const iamSequenceUpgradeKey = "rbac-sequences-v2"
 
 // UpgradeIAM 在同一 IAM 锁内升级序列与内置侧栏结构。
 func (r *AuthRepository) UpgradeIAM(ctx context.Context) error {
-	var hasMarkers bool
-	if err := r.db.WithContext(ctx).Raw("SELECT to_regclass(?) IS NOT NULL", (model.IAMMigration{}).TableName()).Scan(&hasMarkers).Error; err != nil || !hasMarkers {
+	hasMarkers, err := iamSchemaExists(r.db.WithContext(ctx), (model.IAMMigration{}).TableName(), "")
+	if err != nil || !hasMarkers {
 		return err
 	}
 	return r.withIAMLock(ctx, func(tx *gorm.DB) error {
@@ -30,6 +31,10 @@ func (r *AuthRepository) UpgradeIAM(ctx context.Context) error {
 }
 
 func upgradeIAMSequences(tx *gorm.DB) error {
+	// SQLite 和 MySQL 在插入显式主键时由数据库同步提高自增值。
+	if tx.Dialector.Name() != config.Postgres {
+		return nil
+	}
 	upgraded, err := iamMarked(tx, iamSequenceUpgradeKey)
 	if err != nil || upgraded {
 		return err
@@ -74,8 +79,13 @@ func advanceIAMSequence(tx *gorm.DB, table interface{ TableName() string }) erro
 // CheckUsernameUpgrade 在建立唯一索引前明确报告旧库的重名数据。
 func CheckUsernameUpgrade(ctx context.Context, db *gorm.DB) error {
 	db = db.WithContext(ctx)
-	var check bool
-	if err := db.Raw("SELECT to_regclass(?) IS NOT NULL AND to_regclass(?) IS NULL", (&model.SystemUser{}).TableName(), model.AccountUsernameIndex).Scan(&check).Error; err != nil || !check {
+	table := (&model.SystemUser{}).TableName()
+	hasTable, err := iamSchemaExists(db, table, "")
+	if err != nil || !hasTable {
+		return err
+	}
+	indexed, err := iamSchemaExists(db, table, model.AccountUsernameIndex)
+	if err != nil || indexed {
 		return err
 	}
 	var duplicate bool
@@ -87,4 +97,30 @@ func CheckUsernameUpgrade(ctx context.Context, db *gorm.DB) error {
 		return iamConflict("旧库存在重复用户名，请核对账号归属并处理重名后重试迁移")
 	}
 	return nil
+}
+
+// 空索引名检查表本身。目录查询失败必须中断升级，不能当作目标尚未创建。
+func iamSchemaExists(db *gorm.DB, table, index string) (bool, error) {
+	name := table
+	if index != "" {
+		name = index
+	}
+	var query *gorm.DB
+	switch db.Dialector.Name() {
+	case config.Postgres:
+		query = db.Raw("SELECT to_regclass(?) IS NOT NULL", name)
+	case config.SQLite:
+		query = db.Raw("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE tbl_name=? AND name=?)", table, name)
+	case config.MySQL:
+		if index == "" {
+			query = db.Raw("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?)", table)
+		} else {
+			query = db.Raw("SELECT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? AND index_name=?)", table, index)
+		}
+	default:
+		return false, fmt.Errorf("不支持的数据源 %q", db.Dialector.Name())
+	}
+	var exists bool
+	err := query.Scan(&exists).Error
+	return exists, err
 }

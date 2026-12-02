@@ -37,8 +37,8 @@ func (*SystemPost) TableName() string { return "system_post" }
 
 // AccountPost 是账号与岗位的多对多关联表。
 type AccountPost struct {
-	AccountID uint64 `gorm:"primaryKey"`
-	PostID    uint64 `gorm:"primaryKey;index"`
+	AccountID uint64 `gorm:"primaryKey;not null"`
+	PostID    uint64 `gorm:"primaryKey;not null;index"`
 }
 
 func (AccountPost) TableName() string { return "system_account_posts" }

@@ -130,38 +130,38 @@ func ManagementCodes() []string {
 }
 
 type AccountRole struct {
-	AccountID uint64 `gorm:"primaryKey"`
-	RoleID    uint64 `gorm:"primaryKey;index"`
+	AccountID uint64 `gorm:"primaryKey;not null"`
+	RoleID    uint64 `gorm:"primaryKey;not null;index"`
 }
 
 func (AccountRole) TableName() string { return "lambo_account_roles" }
 
 // RoleDelegableMenu 只授权向其他账号分配菜单动作，不参与登录执行权限。
 type RoleDelegableMenu struct {
-	RoleID uint64 `gorm:"primaryKey"`
-	MenuID uint64 `gorm:"primaryKey;index"`
+	RoleID uint64 `gorm:"primaryKey;not null"`
+	MenuID uint64 `gorm:"primaryKey;not null;index"`
 }
 
 func (RoleDelegableMenu) TableName() string { return "lambo_role_delegable_menus" }
 
 // AccountCredentialHolder 保留现行密码的管理来源，用于限制凭据托管账号的授权。
 type AccountCredentialHolder struct {
-	AccountID uint64 `gorm:"primaryKey"`
-	HolderID  uint64 `gorm:"primaryKey;index"`
+	AccountID uint64 `gorm:"primaryKey;not null"`
+	HolderID  uint64 `gorm:"primaryKey;not null;index"`
 }
 
 func (AccountCredentialHolder) TableName() string { return "lambo_account_credential_holders" }
 
 type RoleMenu struct {
-	RoleID uint64 `gorm:"primaryKey"`
-	MenuID uint64 `gorm:"primaryKey;index"`
+	RoleID uint64 `gorm:"primaryKey;not null"`
+	MenuID uint64 `gorm:"primaryKey;not null;index"`
 }
 
 func (RoleMenu) TableName() string { return "lambo_role_menus" }
 
 // 迁移标记保证旧单角色只转换一次，避免启动时恢复已撤销的授权。
 type IAMMigration struct {
-	Key string `gorm:"primaryKey;size:64"`
+	Key string `gorm:"primaryKey;not null;size:64"`
 }
 
 func (IAMMigration) TableName() string { return "lambo_iam_migrations" }

@@ -43,18 +43,14 @@ func runExecSQL(args []string) error {
 		return err
 	}
 	logger := &log.Logger{Logger: zap.NewNop()}
-	db, cleanup, err := platformdatabase.NewDb(conf, logger)
+	db, cleanup, err := platformdatabase.NewScriptDb(conf, logger)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-	sqlDB, err := db.DB()
-	if err != nil {
-		return fmt.Errorf("获取数据库连接失败：%w", err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if _, err := sqlDB.ExecContext(ctx, script); err != nil {
+	if err := platformdatabase.ExecScript(ctx, db, script); err != nil {
 		return fmt.Errorf("执行种子脚本失败：%w", err)
 	}
 	return nil

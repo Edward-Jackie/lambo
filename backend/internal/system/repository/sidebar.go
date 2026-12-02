@@ -82,15 +82,15 @@ func (r *Repository) installSidebarGroup(tx *gorm.DB, menus []model.SystemMenu, 
 		if err := tx.Model(&model.SystemMenu{}).Where("id IN ?", pages).Update("parent_id", directory.ID).Error; err != nil {
 			return err
 		}
-		// 只给原有页面授权的角色增加新目录通行权，不授予兄弟页面或按钮。
-		if err := tx.Exec(`INSERT INTO lambo_role_menus(role_id,menu_id)
-			SELECT DISTINCT role_id, ?::bigint FROM lambo_role_menus WHERE menu_id IN ?
-			ON CONFLICT DO NOTHING`, directory.ID, pages).Error; err != nil {
-			return err
-		}
 	}
+	// 新目录只授权给管理员及已获子页面授权的角色，保留现有模块的撤权结果。
 	return tx.Exec(`INSERT INTO lambo_role_menus(role_id,menu_id)
-		SELECT id, ?::bigint FROM system_role WHERE code=? ON CONFLICT DO NOTHING`, directory.ID, model.RoleAdmin).Error
+		SELECT recipients.role_id, ? FROM (
+			SELECT role_id FROM lambo_role_menus WHERE menu_id IN ?
+			UNION SELECT id FROM system_role WHERE code=?
+		) recipients
+		LEFT JOIN lambo_role_menus existing ON existing.role_id=recipients.role_id AND existing.menu_id=?
+		WHERE existing.role_id IS NULL`, directory.ID, pages, model.RoleAdmin, directory.ID).Error
 }
 
 // seedParent 在已授权目录中安装新页；禁止因装菜单而恢复被撤销的上级授权。

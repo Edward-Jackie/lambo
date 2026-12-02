@@ -122,7 +122,7 @@ func initializeDatabase(args []string) error {
 		plan = append(plan, s)
 	}
 	logger := &log.Logger{Logger: zap.NewNop()}
-	db, closeDB, err := database.NewDb(conf, logger)
+	db, closeDB, err := database.NewScriptDb(conf, logger)
 	if err != nil {
 		return err
 	}
@@ -136,7 +136,7 @@ func initializeDatabase(args []string) error {
 	fmt.Printf("本次应用 %d 个迁移版本。\n", len(applied))
 	// 账号、IAM、字典和菜单在同一事务中发布；中途失败后安全重跑。
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext('lambo.database.init'))").Error; err != nil {
+		if err := database.LockIAM(ctx, tx); err != nil {
 			return err
 		}
 		repo := wire.NewIAMRepository(tx, logger)
@@ -158,7 +158,7 @@ func initializeDatabase(args []string) error {
 		}
 		for _, s := range plan {
 			if s.menu == nil {
-				err = tx.Exec(s.sql).Error
+				err = database.ExecScript(ctx, tx, s.sql)
 			} else {
 				_, err = repo.ApplyMenuSeed(ctx, *s.menu, false)
 			}

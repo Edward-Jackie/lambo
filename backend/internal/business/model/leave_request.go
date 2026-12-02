@@ -38,7 +38,7 @@ type LeaveRequest struct {
 	Title       string             `json:"title" gorm:"column:title;not null;size:128;index"`
 	Days        float64            `json:"days" gorm:"column:days;not null"`
 	Reason      *string            `json:"reason,omitempty" gorm:"column:reason;size:500"`
-	Status      LeaveRequestStatus `json:"status" gorm:"column:status;not null;size:32;index"`
+	Status      LeaveRequestStatus `json:"status" gorm:"column:status;not null;size:32;default:draft;index"`
 	ApplicantID uint64             `json:"applicantId" gorm:"column:applicant_id;not null;index"`
 	DeptID      uint64             `json:"deptId" gorm:"column:dept_id;not null;default:0;index"`
 	ApproverID  *uint64            `json:"approverId,omitempty" gorm:"column:approver_id;index"`

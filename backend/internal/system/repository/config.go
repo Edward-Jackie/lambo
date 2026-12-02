@@ -131,7 +131,7 @@ func configRepositoryError(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return model.ErrConfigNotFound
 	}
-	if p1IsUniqueViolation(err) {
+	if constraintError(err) == gorm.ErrDuplicatedKey {
 		return fmt.Errorf("%w: 参数键已存在", model.ErrConfigInvalid)
 	}
 	return err

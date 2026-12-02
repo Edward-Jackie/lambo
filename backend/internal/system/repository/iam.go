@@ -2,15 +2,15 @@ package repository
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
-	"gorm.io/gorm"
 	"regexp"
 	"time"
+
+	"github.com/Edward-Jackie/lambo/backend/internal/platform/database"
+	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
+	"gorm.io/gorm"
 )
 
-const iamWriteLock int64 = 1279345218
 const maxIAMMenus = 1000
 
 var iamCodePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
@@ -26,8 +26,7 @@ func iamInvalid(message string) error  { return fmt.Errorf("%w: %s", model.ErrIA
 func iamConflict(message string) error { return fmt.Errorf("%w: %s", model.ErrIAMConflict, message) }
 
 func iamDBError(err error) error {
-	var pg interface{ SQLState() string }
-	if errors.As(err, &pg) && (pg.SQLState() == "23505" || pg.SQLState() == "23503") {
+	if constraintError(err) != nil {
 		return iamConflict("编码、用户名或路由重复，或记录仍有关联")
 	}
 	return err
@@ -35,7 +34,7 @@ func iamDBError(err error) error {
 
 func (r *Repository) withIAMLock(ctx context.Context, change func(*gorm.DB) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", iamWriteLock).Error; err != nil {
+		if err := database.LockIAM(ctx, tx); err != nil {
 			return err
 		}
 		return change(tx)
