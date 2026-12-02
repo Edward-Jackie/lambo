@@ -38,8 +38,17 @@ func Load(path string) (*viper.Viper, error) {
 		path = "config/local.yml"
 	}
 	conf := viper.New()
+	conf.SetConfigFile(path)
+	readErr := conf.ReadInConfig()
+	if readErr != nil {
+		if explicit || !os.IsNotExist(readErr) {
+			return nil, fmt.Errorf("读取配置 %s 失败：%w", path, readErr)
+		}
+		// 仅依靠环境变量运行时没有配置文件，SQLite 相对路径从工作目录解析。
+		conf = viper.New()
+	}
 	for key, env := range map[string]string{
-		"data.postgres.dsn":                "LAMBO_POSTGRES_DSN",
+		"data.driver":                      "LAMBO_DB_DRIVER",
 		"data.postgres.disable_idle_reuse": "LAMBO_POSTGRES_DISABLE_IDLE_REUSE",
 		"data.auto_migrate":                "LAMBO_AUTO_MIGRATE",
 		"bootstrap.enabled":                "LAMBO_BOOTSTRAP_ENABLED",
@@ -50,12 +59,12 @@ func Load(path string) (*viper.Viper, error) {
 	} {
 		_ = conf.BindEnv(key, env)
 	}
-	conf.SetConfigFile(path)
-	err := conf.ReadInConfig()
-	if err != nil {
-		// 原有运维命令允许只注入 DSN；显式指定的配置有误必须立刻报告。
-		if explicit || !os.IsNotExist(err) || os.Getenv("LAMBO_POSTGRES_DSN") == "" {
-			return nil, fmt.Errorf("读取配置 %s 失败：%w", path, err)
+	for _, driver := range []string{Postgres, MySQL, SQLite} {
+		_ = conf.BindEnv("data."+driver+".dsn", "LAMBO_DB_DSN", "LAMBO_"+strings.ToUpper(driver)+"_DSN")
+	}
+	if readErr != nil {
+		if _, err := ReadDataSource(conf); err != nil {
+			return nil, err
 		}
 	}
 	return conf, nil
@@ -68,10 +77,6 @@ var (
 )
 
 // Validate 校验运行必需的配置项，错误一律包含具体键名，便于定位。
-// 校验依据 backend/config/*.yml 与 deploy/backend.yml 中的真实键：
-// http.port、data.postgres.dsn、log.log_level、log.encoding、bootstrap.*。
-// 本项目数据库连接以单个 DSN 提供（可由 LAMBO_POSTGRES_DSN 注入），
-// 不存在 host/port/user/dbname 这类独立键。
 func Validate(conf *viper.Viper) error {
 	if conf == nil {
 		return fmt.Errorf("配置对象为空，无法校验")
@@ -83,8 +88,8 @@ func Validate(conf *viper.Viper) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("配置项 http.port 非法：%d，需在 1..65535", port)
 	}
-	if strings.TrimSpace(conf.GetString("data.postgres.dsn")) == "" {
-		return fmt.Errorf("缺少必要配置项 data.postgres.dsn（可设置环境变量 LAMBO_POSTGRES_DSN）")
+	if _, err := ReadDataSource(conf); err != nil {
+		return err
 	}
 	if !conf.IsSet("log.log_level") {
 		return fmt.Errorf("缺少必要配置项 log.log_level")

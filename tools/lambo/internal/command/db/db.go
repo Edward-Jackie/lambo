@@ -34,12 +34,13 @@ var CmdSeed = &cobra.Command{
 }
 
 func init() {
+	const dsnHelp = "覆盖配置所选数据源的连接串（配置取 APP_CONF 或 backend/config/local.yml）"
 	CmdSeed.Flags().StringVar(&rootPath, "root", "", "Lambo 项目根目录；默认向上查找")
-	CmdSeed.Flags().StringVar(&dsnFlag, "dsn", "", "PostgreSQL DSN；覆盖 LAMBO_POSTGRES_DSN 与配置文件的 DSN（配置取 APP_CONF 或 backend/config/local.yml）")
+	CmdSeed.Flags().StringVar(&dsnFlag, "dsn", "", dsnHelp)
 	CmdSeed.Flags().BoolVar(&dryRun, "dry-run", false, "只输出 SQL，不连接数据库")
 	CmdSeed.Flags().BoolVar(&confirmNew, "new", false, "确认旧库从未安装该模块")
 	CmdInit.Flags().StringVar(&initRootPath, "root", "", "Lambo 项目根目录；默认向上查找")
-	CmdInit.Flags().StringVar(&initDSN, "dsn", "", "PostgreSQL DSN；覆盖 LAMBO_POSTGRES_DSN 与配置文件的 DSN（配置取 APP_CONF 或 backend/config/local.yml）")
+	CmdInit.Flags().StringVar(&initDSN, "dsn", "", dsnHelp)
 	CmdDB.AddCommand(CmdSeed)
 	CmdDB.AddCommand(CmdInit)
 }
@@ -87,7 +88,8 @@ func runBackend(cmd *cobra.Command, root, dsn string, input []byte, args ...stri
 		runner.Env = append(runner.Env, "APP_CONF="+abs)
 	}
 	if dsn != "" {
-		runner.Env = append(runner.Env, "LAMBO_POSTGRES_DSN="+dsn)
+		// 旧后端只识别 PostgreSQL 环境变量，新后端按所选驱动读取通用覆盖。
+		runner.Env = append(runner.Env, "LAMBO_DB_DSN="+dsn, "LAMBO_POSTGRES_DSN="+dsn)
 	}
 	runner.Stdin = bytes.NewReader(input)
 	runner.Stdout, runner.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()

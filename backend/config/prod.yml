@@ -2,9 +2,17 @@ env: prod
 http:
   port: 8000
 data:
-  postgres:
-    # 通过 LAMBO_POSTGRES_DSN 或本地私有配置提供连接，公开文件不保存凭据。
+  # 可选 sqlite、mysql、postgres。只需填写所选数据源的连接信息。
+  # APP_CONF 可指向私有配置；LAMBO_DB_DRIVER 和 LAMBO_DB_DSN 可覆盖所选驱动与连接。
+  driver: postgres
+  sqlite:
+    dsn: "lambo.db"  # 相对路径从当前配置文件所在目录解析
+  mysql:
+    # MySQL 8 示例：用户:密码@tcp(主机:3306)/库名?charset=utf8mb4
     dsn: ""
+  postgres:
+    dsn: ""
+  # 使用 lambo db init 安装版本迁移、账号和种子时，将此项设为 false。
   auto_migrate: false
 bootstrap:
   enabled: false
