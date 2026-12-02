@@ -22,7 +22,7 @@ FROM ${RUNTIME_IMAGE} AS runtime
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S -g 10001 lambo \
     && adduser -S -D -H -u 10001 -G lambo lambo \
-    && mkdir -p /app/config /app/storage/logs \
+    && mkdir -p /app/config /app/storage/logs /app/storage/data \
     && chown -R 10001:10001 /app
 
 WORKDIR /app
@@ -30,6 +30,10 @@ ENV APP_CONF=/app/config/container.yml \
     TZ=Asia/Shanghai
 COPY --from=build --chown=10001:10001 /out/lambo-server ./lambo-server
 COPY --chown=10001:10001 deploy/backend.yml ./config/container.yml
+COPY --from=build --chown=10001:10001 /src/migrations ./migrations
+COPY --from=build --chown=10001:10001 /src/internal/system/repository/seed ./internal/system/repository/seed
+COPY --from=build --chown=10001:10001 /src/internal/system/seed ./internal/system/seed
+COPY --from=build --chown=10001:10001 /src/internal/business/seed ./internal/business/seed
 COPY LICENSE /usr/share/licenses/lambo/LICENSE
 COPY backend/LICENSE /usr/share/licenses/lambo/nunu.LICENSE
 

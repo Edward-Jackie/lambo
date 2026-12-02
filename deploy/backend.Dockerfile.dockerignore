@@ -8,6 +8,8 @@ backend/*
 !backend/go.sum
 !backend/cmd/
 !backend/cmd/**
+!backend/migrations/
+!backend/migrations/**
 !backend/internal/
 !backend/internal/**
 !backend/pkg/

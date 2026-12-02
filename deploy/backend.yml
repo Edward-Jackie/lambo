@@ -3,9 +3,17 @@ env: prod
 http:
   port: 8000
 data:
-  postgres:
-    # 在 backend.local.yml 中提供连接，不将凭据放入公开配置。
+  # 可选 sqlite、mysql、postgres。只需填写所选数据源的连接信息。
+  # APP_CONF 可指向私有配置；LAMBO_DB_DRIVER 和 LAMBO_DB_DSN 可覆盖所选驱动与连接。
+  driver: postgres
+  sqlite:
+    dsn: "/app/storage/data/lambo.db"  # 相对路径从当前配置文件所在目录解析
+  mysql:
+    # MySQL 8 示例：用户:密码@tcp(主机:3306)/库名?charset=utf8mb4
     dsn: ""
+  postgres:
+    dsn: ""
+  # 新库在配置好两套初始账号后执行 docker compose run --rm backend init-db。
   auto_migrate: false
 bootstrap:
   enabled: false

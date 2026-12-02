@@ -23,6 +23,7 @@ services:
         bind:
           create_host_path: false
       - backend-logs:/app/storage/logs
+      - backend-data:/app/storage/data
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m,mode=1777
     stop_grace_period: 15s
@@ -58,3 +59,4 @@ services:
 
 volumes:
   backend-logs:
+  backend-data:
