@@ -65,7 +65,7 @@ func backfillCodemap(l Layout, c *contract.Contract, schema contract.Schema) err
 			if handwrittenDone {
 				b.WriteString("  - 已定位 service、repository、handler 与测试源码，具体行为需按验收场景核对。\n")
 				b.WriteString("  - 待验收：成功路径、非法状态、越权、重复或并发操作。\n")
-				b.WriteString("  - 未验证：真实 PostgreSQL 事务行为与浏览器流转后刷新。\n")
+				b.WriteString("  - 未验证：目标数据库的事务行为与浏览器流转后刷新。\n")
 			} else {
 				b.WriteString("  - 验证范围：成功路径、非法状态、越权、重复/并发；证据：待手写实现后补充。\n")
 			}

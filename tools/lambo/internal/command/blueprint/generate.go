@@ -927,64 +927,41 @@ func renderFrontendDict(c *contract.Contract) ([]byte, error) {
 }
 
 const dictSeedTemplate = `-- #region lambo:generated
--- Lambo 字典初始化数据 v1
--- 契约：docs/contracts/{{ .Name }}.json（v{{ .Version }}）
--- 幂等：按类型编码与成员稳定标识去重；已存在成员只更新展示文案，不改存储值。
-{{ range .Enums }}
--- {{ .Name }}：{{ .Description }}
+-- Lambo 字典初始化数据 v2
+-- 契约：docs/contracts/{{ .Name }}.json
+-- 初始化事务内按稳定标识补齐记录；再次执行只同步展示属性。
+{{ range .Enums }}{{ $code := sql .Code }}{{ $storage := sql .StorageType }}
+-- {{ .Name }}
+UPDATE system_dict_type SET name = {{sql .Description}}, remark = {{sql $.Remark}} WHERE code = {{ $code }};
 INSERT INTO system_dict_type (code, name, enabled, remark)
-VALUES ({{ .CodeLiteral }}, {{ .NameLiteral }}, true, {{ .DescriptionLiteral }})
-ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, remark = EXCLUDED.remark;
-
-{{ range .Members }}INSERT INTO system_dict_item (type_code, item_key, value, label, value_type, tone, sort, enabled, remark)
-VALUES ({{ .CodeLiteral }}, {{ .KeyLiteral }}, {{ .ValueLiteral }}, {{ .LabelLiteral }}, {{ .ValueTypeLiteral }}, {{ .ToneLiteral }}, {{ .Sort }}, {{ .Enabled }}, {{ .DescriptionLiteral }})
-ON CONFLICT (type_code, item_key) DO UPDATE SET label = EXCLUDED.label, tone = EXCLUDED.tone, sort = EXCLUDED.sort, enabled = EXCLUDED.enabled, remark = EXCLUDED.remark;
+SELECT {{ $code }}, {{sql .Description}}, true, {{sql $.Remark}}
+FROM (SELECT 1 AS marker) AS seed LEFT JOIN system_dict_type AS existing ON existing.code = {{ $code }}
+WHERE existing.id IS NULL;
+{{ range .Members }}{{ $key := sql .Key }}
+UPDATE system_dict_item SET label = {{sql .Label}}, tone = {{sql .Tone}}, sort = {{ .Sort }}, enabled = {{not .Disabled}}, remark = {{sql .Description}}
+WHERE type_code = {{ $code }} AND item_key = {{ $key }};
+INSERT INTO system_dict_item (type_code, item_key, value, label, value_type, tone, sort, enabled, remark)
+SELECT {{ $code }}, {{ $key }}, {{sql .Value}}, {{sql .Label}}, {{ $storage }}, {{sql .Tone}}, {{ .Sort }}, {{not .Disabled}}, {{sql .Description}}
+FROM (SELECT 1 AS marker) AS seed LEFT JOIN system_dict_item AS existing ON existing.type_code = {{ $code }} AND existing.item_key = {{ $key }}
+WHERE existing.id IS NULL;
 {{ end }}{{ end }}-- #endregion lambo:generated
 `
 
 func renderDictSeed(c *contract.Contract) ([]byte, error) {
-	type memberView struct {
-		CodeLiteral, KeyLiteral, ValueLiteral, LabelLiteral, ToneLiteral, DescriptionLiteral, ValueTypeLiteral string
-		// Enabled 与契约的 Disabled 取反，对齐 system_dict_item.enabled 列。
-		Enabled bool
-		Sort    int
-	}
 	type enumView struct {
-		Name, Description, CodeLiteral, NameLiteral, DescriptionLiteral, ValueTypeLiteral string
-		Members                                                                           []memberView
+		contract.EnumDef
+		Code string
 	}
 	view := struct {
-		Name, Version string
-		Enums         []enumView
-	}{Name: c.Name, Version: c.Version}
+		Name, Remark string
+		Enums        []enumView
+	}{Name: c.Name, Remark: "由 Domain 契约 " + c.Name + " v" + c.Version + " 生成"}
 	for _, e := range c.Enums {
-		code, _ := json.Marshal(strings.ToLower(c.Name) + "_" + strings.ToLower(e.Name))
-		name, _ := json.Marshal(e.Description)
-		desc, _ := json.Marshal("由 Domain 契约 " + c.Name + " v" + c.Version + " 生成")
-		item := enumView{
-			Name: e.Name, Description: e.Description,
-			CodeLiteral: sqlString(string(code)), NameLiteral: sqlString(e.Description),
-			DescriptionLiteral: sqlString(string(desc)), ValueTypeLiteral: sqlString(e.StorageType),
-		}
-		_ = name
-		members := append([]contract.EnumMember(nil), e.Members...)
-		sort.SliceStable(members, func(i, j int) bool { return members[i].Sort < members[j].Sort })
-		for _, m := range members {
-			value, _ := json.Marshal(m.Value)
-			key, _ := json.Marshal(m.Key)
-			label, _ := json.Marshal(m.Label)
-			tone, _ := json.Marshal(m.Tone)
-			descText, _ := json.Marshal(m.Description)
-			item.Members = append(item.Members, memberView{
-				CodeLiteral: item.CodeLiteral, ValueTypeLiteral: item.ValueTypeLiteral,
-				KeyLiteral: sqlString(string(key)), ValueLiteral: sqlString(string(value)),
-				LabelLiteral: sqlString(string(label)), ToneLiteral: sqlString(string(tone)),
-				DescriptionLiteral: sqlString(string(descText)), Enabled: !m.Disabled, Sort: m.Sort,
-			})
-		}
-		view.Enums = append(view.Enums, item)
+		e.Members = append([]contract.EnumMember(nil), e.Members...)
+		sort.SliceStable(e.Members, func(i, j int) bool { return e.Members[i].Sort < e.Members[j].Sort })
+		view.Enums = append(view.Enums, enumView{EnumDef: e, Code: strings.ToLower(c.Name + "_" + e.Name)})
 	}
-	t, err := template.New("dict-seed").Parse(dictSeedTemplate)
+	t, err := template.New("dict-seed").Funcs(template.FuncMap{"sql": dictSeedLiteral}).Parse(dictSeedTemplate)
 	if err != nil {
 		return nil, err
 	}
@@ -995,16 +972,29 @@ func renderDictSeed(c *contract.Contract) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func sqlString(value string) string {
-	// json.Marshal 结果本身是双引号字符串，转成 PostgreSQL 单引号字面量。
-	unquoted := value
-	if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
-		var decoded string
-		if err := json.Unmarshal([]byte(value), &decoded); err == nil {
-			unquoted = decoded
+func dictSeedLiteral(value any) (string, error) {
+	s, ok := value.(string)
+	if !ok {
+		// 数字按契约 JSON 的格式转为字典表的文本存储值。
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return "", err
 		}
+		s = string(encoded)
 	}
-	return "'" + strings.ReplaceAll(unquoted, "'", "''") + "'"
+	if strings.IndexByte(s, 0) >= 0 {
+		return "", fmt.Errorf("字典文本含有数据库无法保存的空字符")
+	}
+	s = strings.ReplaceAll(s, "'", "''")
+	if !strings.Contains(s, `\`) {
+		return "'" + s + "'", nil
+	}
+	// MySQL 的反斜线转义由连接模式决定。截取两个反斜线解析后的首字符，各库都得到一个。
+	marker := "[BS]"
+	for strings.Contains(s, marker) {
+		marker = strings.TrimSuffix(marker, "]") + "_]"
+	}
+	return "replace('" + strings.ReplaceAll(s, `\`, marker) + "', '" + marker + `', substr('\\', 1, 1))`, nil
 }
 
 func snakeName(value string) string {

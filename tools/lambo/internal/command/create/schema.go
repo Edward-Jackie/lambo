@@ -259,6 +259,28 @@ func (f Field) Comment() string    { return strings.Join(strings.Fields(f.Label)
 func (f Field) GoName() string     { return strutil.UpperFirst(f.Name) }
 func (f Field) ColumnName() string { return strutil.SnakeCase(f.GoName()) }
 func (f Field) HasDefault() bool   { return f.Default != nil }
+
+// StorageTags 让长字符串的查询索引只取前缀，字段本身仍保存完整内容。
+func (f Field) StorageTags() string {
+	size := f.MaxLength
+	index := ""
+	if f.Search {
+		index = ";index"
+		if f.Type == "string" && (size == 0 || size > 191) {
+			// MySQL 为 utf8mb4 留足索引空间；PostgreSQL 和 SQLite 忽略索引前缀长度。
+			index = ";index:,length:191"
+			if size == 0 {
+				// 明确使用长文本，避免 MySQL 驱动把无长度限制的索引列缩为 varchar(191)。
+				size = -1
+			}
+		}
+	}
+	if size != 0 {
+		return fmt.Sprintf(";size:%d%s", size, index)
+	}
+	return index
+}
+
 func (f Field) GoType() string {
 	switch f.Type {
 	case "number":
