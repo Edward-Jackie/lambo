@@ -30,7 +30,8 @@ lambo run
 
 - `lambo db init` 直接执行版本迁移，随后在同一事务内初始化账号、IAM、部门岗位、字典和业务菜单，全程无需监听 HTTP 端口。首次 IAM 初始化需要私有凭据，已初始化后可移除初始密码。重复执行保留已有账号密码和人工撤销的授权。
 - 连接优先级为 `--dsn`、`LAMBO_POSTGRES_DSN`、`APP_CONF` 指定的 JSON/YAML 配置、`backend/config/local.yml`。相对 `APP_CONF` 以命令启动目录为基准。部署升级可只执行 `go -C backend run ./cmd/server migrate`；单独安装模块菜单使用 `lambo db seed <模块>`。旧库先核对实际版本和配置，备份及恢复见 [部署说明](deploy/README.md)。
-- [docs/init.sql](docs/init.sql) 保留为已建表环境的 IAM 骨架种子。完整初始化使用上述 CLI 入口。
+- 只使用 psql 时，可执行 [docs/sql/postgresql/init.sql](docs/sql/postgresql/init.sql)：一次建好全部表与索引，登记迁移版本，并写入角色、基础菜单骨架和字典数据。整个脚本在一个事务内执行，可重复执行。之后仍需运行 `lambo db init` 创建初始账号，并补齐按钮、授权、侧栏目录和各模块页面。新增迁移版本后需同步重新生成该脚本。
+- [docs/init.sql](docs/init.sql) 保留为已建表环境的 IAM 骨架种子，其内容已包含在上述全量脚本中。完整初始化使用上述 CLI 入口。
 - HTTP 启动会校验端口、数据库连接和日志配置。`GET /healthz` 检查进程响应，`GET /readyz` 检查数据库连接；响应带 `X-Request-ID`。具体接口见 [后端说明](backend/README.md)。
 
 ### 远程数据库连接

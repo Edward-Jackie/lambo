@@ -117,6 +117,8 @@ log:
 
 迁移文件位于 `backend/migrations/`，命名 `<版本号>_<名称>.up.sql` / `.down.sql`。`migrate` 子命令按版本号升序执行 `.up.sql`，用 `schema_migrations(version, applied_at)` 记录已应用版本，已应用的版本自动跳过（幂等）；数据库中出现目录里没有的版本，或跳过中间版本，都会报错并停止。实现未引入第三方迁移库。
 
+新建的空库也可以不经过迁移器，直接用 psql 执行 [docs/sql/postgresql/init.sql](../docs/sql/postgresql/init.sql)。它由同一批版本迁移的建表语句拼接而成，在一个事务内建好全部表与索引、登记版本 1–5，并写入角色、基础菜单骨架和字典数据。执行后仍需运行 `lambo db init` 创建初始账号并补齐按钮、授权和模块页面。
+
 ### 生产迁移步骤
 
 1. 选择业务低峰或停写窗口，先完成备份（见下）。
