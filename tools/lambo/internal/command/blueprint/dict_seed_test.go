@@ -33,15 +33,15 @@ func TestDictSeedColumnAlignment(t *testing.T) {
 	sql := string(out)
 	for _, want := range []string{
 		"INSERT INTO system_dict_item (type_code, item_key, value, label, value_type, tone, sort, enabled, remark)",
-		"ON CONFLICT (type_code, item_key)",
-		"enabled = EXCLUDED.enabled",
+		"existing.type_code = 'category_categorystatus' AND existing.item_key = 'Enabled'",
+		"UPDATE system_dict_item SET label = '停用', tone = 'info', sort = 2, enabled = false",
 		"'Enabled', '1', '启用'",
 	} {
 		if !strings.Contains(sql, want) {
 			t.Errorf("字典种子缺少 %q\n%s", want, sql)
 		}
 	}
-	for _, unwanted := range []string{"member_key", "item_value", ", disabled", "EXCLUDED.disabled"} {
+	for _, unwanted := range []string{"member_key", "item_value", ", disabled", "ON CONFLICT", "SET value ="} {
 		if strings.Contains(sql, unwanted) {
 			t.Errorf("字典种子仍包含与真实表不符的列 %q\n%s", unwanted, sql)
 		}
