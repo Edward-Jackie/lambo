@@ -133,18 +133,21 @@ func TestDataScopeClauseDeptAndChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := exprOf(t, expr)
-	want := "? IN (SELECT id FROM system_dept WHERE id = ? OR (ancestors || ',') LIKE ?)"
+	want := "? IN (SELECT id FROM system_dept WHERE id = ? OR ancestors = ? OR ancestors LIKE ?)"
 	if e.SQL != want {
 		t.Fatalf("本部门及以下应生成 ancestors 前缀子查询，得到 %q", e.SQL)
 	}
-	if len(e.Vars) != 3 {
-		t.Fatalf("应有 1 个列 + 2 个绑定变量，得到 %d", len(e.Vars))
+	if len(e.Vars) != 4 {
+		t.Fatalf("应有 1 个列 + 3 个绑定变量，得到 %d", len(e.Vars))
 	}
 	columnOf(t, e.Vars[0], "dept_id")
 	if got := e.Vars[1].(uint64); got != 3 {
 		t.Fatalf("应绑定部门 3，得到 %d", got)
 	}
-	if got := e.Vars[2].(string); got != "0,1,3,%" {
+	if got := e.Vars[2].(string); got != "0,1,3" {
+		t.Fatalf("直属子部门路径不匹配：%q", got)
+	}
+	if got := e.Vars[3].(string); got != "0,1,3,%" {
 		t.Fatalf("应绑定 ancestors 前缀 0,1,3,%%，得到 %q", got)
 	}
 }
@@ -231,12 +234,12 @@ func TestDeptTreeCondition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if expr.SQL != "? IN (SELECT id FROM system_dept WHERE id = ? OR (ancestors || ',') LIKE ?)" {
+	if expr.SQL != "? IN (SELECT id FROM system_dept WHERE id = ? OR ancestors = ? OR ancestors LIKE ?)" {
 		t.Fatalf("部门筛选应复用前缀子查询，得到 %q", expr.SQL)
 	}
 	columnOf(t, expr.Vars[0], "d.dept_id")
-	if expr.Vars[2].(string) != "0,1,3,%" {
-		t.Fatalf("前缀应为 0,1,3,%%，得到 %v", expr.Vars[2])
+	if expr.Vars[2].(string) != "0,1,3" || expr.Vars[3].(string) != "0,1,3,%" {
+		t.Fatalf("直属子部门与子孙路径不匹配：%v", expr.Vars)
 	}
 	if _, err := deptTreeCondition("bad;col", 3, "0,1"); err == nil {
 		t.Fatal("非法列名应被拒绝")

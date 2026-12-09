@@ -41,8 +41,8 @@ func TestIAMRelationIDsRejectUnsafeAndDuplicateValues(t *testing.T) {
 
 func TestSeedSQLSplitsStatementsAndMatchesPermissionCatalog(t *testing.T) {
 	statements := splitSQL(iamSeedSQL)
-	if len(statements) != 2 {
-		t.Fatalf("初始化脚本应为角色与菜单两条语句，实际 %d 条", len(statements))
+	if len(statements) != 3 {
+		t.Fatalf("初始化脚本应为角色、目录与页面三条语句，实际 %d 条", len(statements))
 	}
 	for _, statement := range statements {
 		if strings.HasPrefix(statement, "--") || !strings.HasPrefix(strings.ToUpper(statement), "INSERT INTO") {
