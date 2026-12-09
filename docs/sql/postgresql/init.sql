@@ -1,33 +1,47 @@
--- Lambo PostgreSQL 全量初始化脚本（表结构 + 版本登记 + 角色与基础菜单 + 字典数据）
+-- Lambo PostgreSQL 全量初始化脚本（platform → system → business）
 --
--- 适用：PostgreSQL 空库，或只建过部分表的库。项目的版本迁移已在 PostgreSQL 16 上验证，
---       本脚本由同一批语句拼接而成。全部语句可重复执行，
---       已存在的表、索引、角色、菜单和字典成员保持不变。
--- 不含：初始账号及其密码。密码哈希由服务按私有配置生成，脚本无法代替。
---       按钮权限、角色授权、侧栏目录和各模块页面由服务按权限目录生成。
+-- 本文件是总入口，内容依次取自 platform.sql、system.sql、business.sql，
+-- 在一个事务内执行，任一语句失败即全部回滚。执行后 schema_migrations 登记版本 1–5，
+-- 等价于逐版本执行 backend/migrations。
+--
+-- 由 tools/sql/build_init_sql.py 从 backend/migrations 的建表语句和 backend/internal 下的种子文件原样拼接，
+-- 请勿手工修改；新增迁移版本、表或种子后重新运行该脚本。
+-- 全部语句可重复执行，已存在的表、索引、角色、菜单和字典成员保持不变。
+-- 初始账号及其密码不在静态 SQL 中创建。按钮权限、角色授权、侧栏目录和各模块页面
+-- 由服务按权限目录生成，部门岗位等页面种子也由服务安装。
+-- 执行静态 SQL 后运行 `APP_CONF=/绝对路径/私有配置.yml lambo db init` 补齐这些内容，该命令可重复执行。
 -- 用法：
 --   psql -X -v ON_ERROR_STOP=1 -d <数据库名> -f docs/sql/postgresql/init.sql
---   APP_CONF=/绝对路径/私有配置.yml lambo db init     # 创建初始账号并补齐权限与菜单
--- 说明：整个脚本在一个事务内执行，任一语句失败即全部回滚。
---       执行后 schema_migrations 登记版本 1–5，等价于逐版本执行 backend/migrations。
---       新增迁移版本或调整菜单、字典种子后，需要同步重新生成本文件。
---       MySQL 与 SQLite 继续使用 backend/migrations/<方言>/ 下的版本迁移。
--- 来源：backend/migrations/000001–000005 的建表语句、迁移执行器中的版本表建表语句，
---       以及 backend/internal 下种子文件中的角色菜单骨架和字典数据，均原样拼接。
+--   APP_CONF=/绝对路径/私有配置.yml lambo db init
+--
+-- MySQL 与 SQLite 继续使用 backend/migrations/<方言>/ 下的版本迁移。
 
 BEGIN;
 
 -- 与服务内的 IAM 写锁使用同一把锁，避免脚本执行期间有进程同时修改权限数据。
 SELECT pg_advisory_xact_lock(1279345218);
 
--- ═══ 一、表结构与索引 ═══
--- ── 迁移版本表 ──
+-- ═══ 平台模块 ═══
+-- 迁移版本表由后端的迁移执行器创建，这里使用同一条建表语句；
+-- 源码常量不带结尾分号，拼接时补上。
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version BIGINT PRIMARY KEY,
     applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- 登记已包含在各模块 SQL 中的版本，迁移器据此跳过它们。
+INSERT INTO schema_migrations (version, applied_at)
+VALUES
+    (1, CURRENT_TIMESTAMP),
+    (2, CURRENT_TIMESTAMP),
+    (3, CURRENT_TIMESTAMP),
+    (4, CURRENT_TIMESTAMP),
+    (5, CURRENT_TIMESTAMP)
+ON CONFLICT (version) DO NOTHING;
+
+-- ═══ 系统模块 ═══
 -- ── 账号、会话与凭据 ──
+-- 账号：Account 与 SystemUser 共用 lambo_accounts，列取两者并集。
 CREATE TABLE IF NOT EXISTS lambo_accounts (
     id BIGSERIAL PRIMARY KEY,
     username VARCHAR(64) NOT NULL,
@@ -298,7 +312,95 @@ CREATE TABLE IF NOT EXISTS system_job_run (
 );
 CREATE INDEX IF NOT EXISTS idx_job_run_history ON system_job_run (job_id, id);
 
--- ── 业务表 ──
+-- 角色与基础菜单骨架。语句取自 backend/internal/system/repository/seed/iam.sql，不显式指定主键。
+-- 已有任一初始化标记时跳过；存在角色或菜单却没有任何标记时中止，避免在来源不明的库上重复写入。
+DO $iam$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM lambo_iam_migrations
+        WHERE key IN ('rbac-base-sql-v1', 'rbac-v1')
+    ) THEN
+        RETURN;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM system_role) OR EXISTS (SELECT 1 FROM system_menu) THEN
+        RAISE EXCEPTION '检测到已有角色或菜单但缺少初始化标记，请核对目标库';
+    END IF;
+
+    INSERT INTO system_role (code, name, enabled, created_at, updated_at)
+    SELECT roles.code, roles.name, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+    FROM (
+        SELECT 'admin' AS code, '管理员' AS name
+        UNION ALL SELECT 'reader', '只读用户'
+    ) roles
+    WHERE NOT EXISTS (SELECT 1 FROM lambo_iam_migrations m WHERE m.key = 'rbac-base-sql-v1');
+
+    INSERT INTO system_menu (name, kind, parent_id, route_name, path, icon, sort, enabled, created_at, updated_at)
+    SELECT '系统管理', 'directory', 0, 'SystemManagement', '/business/system', 'lucide:settings', 20, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+    WHERE NOT EXISTS (SELECT 1 FROM lambo_iam_migrations m WHERE m.key = 'rbac-base-sql-v1');
+
+    INSERT INTO system_menu (name, kind, parent_id, route_name, path, component, permission, icon, sort, enabled, created_at, updated_at)
+    SELECT pages.name, 'page', CASE WHEN pages.under_system THEN directory.id ELSE 0 END,
+           pages.route_name, pages.path, pages.component, pages.permission, pages.icon, pages.sort, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+    FROM (SELECT id FROM system_menu WHERE kind = 'directory' AND route_name = 'SystemManagement' ORDER BY id DESC LIMIT 1) directory
+    CROSS JOIN (
+        SELECT '分类管理' AS name, false AS under_system, 'BusinessCategory' AS route_name, '/business/category' AS path, '/business/category/index' AS component, 'catalog:category:query' AS permission, 'lucide:folder' AS icon, 0 AS sort
+        UNION ALL SELECT '用户管理', true, 'BusinessSystemUser', '/business/system-user', '/business/system-user/index', 'system:user:query', 'lucide:users', 1
+        UNION ALL SELECT '角色管理', true, 'BusinessSystemRole', '/business/system-role', '/business/system-role/index', 'system:role:query', 'lucide:shield', 2
+        UNION ALL SELECT '菜单管理', true, 'BusinessSystemMenu', '/business/system-menu', '/business/system-menu/index', 'system:menu:query', 'lucide:menu', 3
+    ) pages
+    WHERE NOT EXISTS (SELECT 1 FROM lambo_iam_migrations m WHERE m.key = 'rbac-base-sql-v1');
+
+    INSERT INTO lambo_iam_migrations (key) VALUES ('rbac-base-sql-v1');
+END;
+$iam$;
+
+-- ── 种子数据 ──
+-- 系统元字典只补缺失成员，保留人工编辑过的展示值。
+-- 系统元字典只补缺失成员，保留人工编辑过的展示值。
+INSERT INTO system_dict_type (id, code, name, enabled, remark, created_at, updated_at)
+SELECT seed.id, seed.code, seed.name, seed.enabled, seed.remark, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+FROM (
+    SELECT 9001 AS id, 'sys.dict.value_type' AS code, '字典值类型' AS name, true AS enabled, '字典成员 valueType 的可选值' AS remark
+    UNION ALL SELECT 9002, 'sys.dict.tone', '语义色调', true, '仅保存语义标识，不含任何 UI 库 CSS 类名'
+    UNION ALL SELECT 9003, 'sys.config.kind', '参数种类', true, 'system 系统参数 / public 可下发前端参数'
+    UNION ALL SELECT 9004, 'sys.config.value_type', '参数值类型', true, '参数校验使用的类型'
+    UNION ALL SELECT 9005, 'sys.audit.category', '日志类别', true, '登录日志 / 操作日志'
+    UNION ALL SELECT 9006, 'sys.audit.result', '操作结果', true, '成功 / 失败'
+    UNION ALL SELECT 9007, 'sys.common.enabled', '启停状态', true, '通用启用停用'
+) seed
+LEFT JOIN system_dict_type existing ON existing.code = seed.code
+WHERE existing.id IS NULL;
+
+INSERT INTO system_dict_item (id, type_code, item_key, value, label, value_type, tone, sort, enabled, remark, created_at, updated_at)
+SELECT seed.id, seed.type_code, seed.item_key, seed.value, seed.label, seed.value_type, seed.tone, seed.sort, seed.enabled, seed.remark, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+FROM (
+    SELECT 91001 AS id, 'sys.dict.value_type' AS type_code, 'string' AS item_key, 'string' AS value, '字符串' AS label, 'string' AS value_type, 'info' AS tone, 1 AS sort, true AS enabled, NULL AS remark
+    UNION ALL SELECT 91002, 'sys.dict.value_type', 'number', 'number', '数字', 'string', 'info', 2, true, NULL
+    UNION ALL SELECT 91003, 'sys.dict.value_type', 'boolean', 'boolean', '布尔', 'string', 'info', 3, true, NULL
+    UNION ALL SELECT 91101, 'sys.dict.tone', 'success', 'success', '成功（绿）', 'string', 'success', 1, true, NULL
+    UNION ALL SELECT 91102, 'sys.dict.tone', 'warning', 'warning', '警告（橙）', 'string', 'warning', 2, true, NULL
+    UNION ALL SELECT 91103, 'sys.dict.tone', 'danger', 'danger', '危险（红）', 'string', 'danger', 3, true, NULL
+    UNION ALL SELECT 91104, 'sys.dict.tone', 'info', 'info', '信息（灰）', 'string', 'info', 4, true, NULL
+    UNION ALL SELECT 91201, 'sys.config.kind', 'system', 'system', '系统参数', 'string', 'info', 1, true, NULL
+    UNION ALL SELECT 91202, 'sys.config.kind', 'public', 'public', '可下发前端参数', 'string', 'success', 2, true, NULL
+    UNION ALL SELECT 91301, 'sys.config.value_type', 'string', 'string', '字符串', 'string', 'info', 1, true, NULL
+    UNION ALL SELECT 91302, 'sys.config.value_type', 'number', 'number', '数字', 'string', 'info', 2, true, NULL
+    UNION ALL SELECT 91303, 'sys.config.value_type', 'boolean', 'boolean', '布尔', 'string', 'info', 3, true, NULL
+    UNION ALL SELECT 91304, 'sys.config.value_type', 'json', 'json', 'JSON', 'string', 'info', 4, true, NULL
+    UNION ALL SELECT 91401, 'sys.audit.category', 'login', 'login', '登录日志', 'string', 'info', 1, true, NULL
+    UNION ALL SELECT 91402, 'sys.audit.category', 'operation', 'operation', '操作日志', 'string', 'info', 2, true, NULL
+    UNION ALL SELECT 91501, 'sys.audit.result', 'success', 'success', '成功', 'string', 'success', 1, true, NULL
+    UNION ALL SELECT 91502, 'sys.audit.result', 'failure', 'failure', '失败', 'string', 'danger', 2, true, NULL
+    UNION ALL SELECT 91601, 'sys.common.enabled', 'enabled', 'true', '启用', 'boolean', 'success', 1, true, NULL
+    UNION ALL SELECT 91602, 'sys.common.enabled', 'disabled', 'false', '停用', 'boolean', 'info', 2, true, NULL
+) seed
+LEFT JOIN system_dict_item existing ON existing.id = seed.id
+    OR (existing.type_code = seed.type_code AND (existing.item_key = seed.item_key OR existing.value = seed.value))
+WHERE existing.id IS NULL;
+
+-- ═══ 业务模块 ═══
+-- ── 分类与申请单 ──
 -- 业务分类。
 CREATE TABLE IF NOT EXISTS category (
     id BIGSERIAL PRIMARY KEY,
@@ -342,108 +444,8 @@ CREATE INDEX IF NOT EXISTS idx_leave_request_applicant_id ON leave_request (appl
 CREATE INDEX IF NOT EXISTS idx_leave_request_dept_id ON leave_request (dept_id);
 CREATE INDEX IF NOT EXISTS idx_leave_request_approver_id ON leave_request (approver_id);
 
--- ═══ 二、登记迁移版本 ═══
--- 迁移器据此跳过已包含在上方建表语句中的版本。
-INSERT INTO schema_migrations (version, applied_at)
-VALUES
-    (1, CURRENT_TIMESTAMP),
-    (2, CURRENT_TIMESTAMP),
-    (3, CURRENT_TIMESTAMP),
-    (4, CURRENT_TIMESTAMP),
-    (5, CURRENT_TIMESTAMP)
-ON CONFLICT (version) DO NOTHING;
-
--- ═══ 三、角色与基础菜单骨架 ═══
--- 与 docs/init.sql 相同的保护条件：已有初始化标记时跳过；
--- 存在角色或菜单却没有任何标记时中止，避免在来源不明的库上重复写入。
--- 语句取自 backend/internal/system/repository/seed/iam.sql，不显式指定主键。
-DO $iam$
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM lambo_iam_migrations
-        WHERE key IN ('rbac-base-sql-v1', 'rbac-v1')
-    ) THEN
-        RETURN;
-    END IF;
-
-    IF EXISTS (SELECT 1 FROM system_role) OR EXISTS (SELECT 1 FROM system_menu) THEN
-        RAISE EXCEPTION '检测到已有角色或菜单但缺少初始化标记，请核对目标库';
-    END IF;
-
-    INSERT INTO system_role (code, name, enabled, created_at, updated_at)
-    SELECT roles.code, roles.name, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-    FROM (
-        SELECT 'admin' AS code, '管理员' AS name
-        UNION ALL SELECT 'reader', '只读用户'
-    ) roles
-    WHERE NOT EXISTS (SELECT 1 FROM lambo_iam_migrations m WHERE m.key = 'rbac-base-sql-v1');
-
-    INSERT INTO system_menu (name, kind, parent_id, route_name, path, icon, sort, enabled, created_at, updated_at)
-    SELECT '系统管理', 'directory', 0, 'SystemManagement', '/business/system', 'lucide:settings', 20, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-    WHERE NOT EXISTS (SELECT 1 FROM lambo_iam_migrations m WHERE m.key = 'rbac-base-sql-v1');
-
-    INSERT INTO system_menu (name, kind, parent_id, route_name, path, component, permission, icon, sort, enabled, created_at, updated_at)
-    SELECT pages.name, 'page', CASE WHEN pages.under_system THEN directory.id ELSE 0 END,
-           pages.route_name, pages.path, pages.component, pages.permission, pages.icon, pages.sort, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-    FROM (SELECT id FROM system_menu WHERE kind = 'directory' AND route_name = 'SystemManagement' ORDER BY id DESC LIMIT 1) directory
-    CROSS JOIN (
-        SELECT '分类管理' AS name, false AS under_system, 'BusinessCategory' AS route_name, '/business/category' AS path, '/business/category/index' AS component, 'catalog:category:query' AS permission, 'lucide:folder' AS icon, 0 AS sort
-        UNION ALL SELECT '用户管理', true, 'BusinessSystemUser', '/business/system-user', '/business/system-user/index', 'system:user:query', 'lucide:users', 1
-        UNION ALL SELECT '角色管理', true, 'BusinessSystemRole', '/business/system-role', '/business/system-role/index', 'system:role:query', 'lucide:shield', 2
-        UNION ALL SELECT '菜单管理', true, 'BusinessSystemMenu', '/business/system-menu', '/business/system-menu/index', 'system:menu:query', 'lucide:menu', 3
-    ) pages
-    WHERE NOT EXISTS (SELECT 1 FROM lambo_iam_migrations m WHERE m.key = 'rbac-base-sql-v1');
-
-    INSERT INTO lambo_iam_migrations (key) VALUES ('rbac-base-sql-v1');
-END;
-$iam$;
-
--- ═══ 四、字典数据 ═══
--- 系统元字典与契约字典只补缺失成员；已有人工修改的展示值保持不变。
--- 语句依次取自 dict_seed.sql、category_dict.sql、leave_request_dict.sql。
-
--- 系统元字典只补缺失成员，保留人工编辑过的展示值。
-INSERT INTO system_dict_type (id, code, name, enabled, remark, created_at, updated_at)
-SELECT seed.id, seed.code, seed.name, seed.enabled, seed.remark, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-FROM (
-    SELECT 9001 AS id, 'sys.dict.value_type' AS code, '字典值类型' AS name, true AS enabled, '字典成员 valueType 的可选值' AS remark
-    UNION ALL SELECT 9002, 'sys.dict.tone', '语义色调', true, '仅保存语义标识，不含任何 UI 库 CSS 类名'
-    UNION ALL SELECT 9003, 'sys.config.kind', '参数种类', true, 'system 系统参数 / public 可下发前端参数'
-    UNION ALL SELECT 9004, 'sys.config.value_type', '参数值类型', true, '参数校验使用的类型'
-    UNION ALL SELECT 9005, 'sys.audit.category', '日志类别', true, '登录日志 / 操作日志'
-    UNION ALL SELECT 9006, 'sys.audit.result', '操作结果', true, '成功 / 失败'
-    UNION ALL SELECT 9007, 'sys.common.enabled', '启停状态', true, '通用启用停用'
-) seed
-LEFT JOIN system_dict_type existing ON existing.code = seed.code
-WHERE existing.id IS NULL;
-
-INSERT INTO system_dict_item (id, type_code, item_key, value, label, value_type, tone, sort, enabled, remark, created_at, updated_at)
-SELECT seed.id, seed.type_code, seed.item_key, seed.value, seed.label, seed.value_type, seed.tone, seed.sort, seed.enabled, seed.remark, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-FROM (
-    SELECT 91001 AS id, 'sys.dict.value_type' AS type_code, 'string' AS item_key, 'string' AS value, '字符串' AS label, 'string' AS value_type, 'info' AS tone, 1 AS sort, true AS enabled, NULL AS remark
-    UNION ALL SELECT 91002, 'sys.dict.value_type', 'number', 'number', '数字', 'string', 'info', 2, true, NULL
-    UNION ALL SELECT 91003, 'sys.dict.value_type', 'boolean', 'boolean', '布尔', 'string', 'info', 3, true, NULL
-    UNION ALL SELECT 91101, 'sys.dict.tone', 'success', 'success', '成功（绿）', 'string', 'success', 1, true, NULL
-    UNION ALL SELECT 91102, 'sys.dict.tone', 'warning', 'warning', '警告（橙）', 'string', 'warning', 2, true, NULL
-    UNION ALL SELECT 91103, 'sys.dict.tone', 'danger', 'danger', '危险（红）', 'string', 'danger', 3, true, NULL
-    UNION ALL SELECT 91104, 'sys.dict.tone', 'info', 'info', '信息（灰）', 'string', 'info', 4, true, NULL
-    UNION ALL SELECT 91201, 'sys.config.kind', 'system', 'system', '系统参数', 'string', 'info', 1, true, NULL
-    UNION ALL SELECT 91202, 'sys.config.kind', 'public', 'public', '可下发前端参数', 'string', 'success', 2, true, NULL
-    UNION ALL SELECT 91301, 'sys.config.value_type', 'string', 'string', '字符串', 'string', 'info', 1, true, NULL
-    UNION ALL SELECT 91302, 'sys.config.value_type', 'number', 'number', '数字', 'string', 'info', 2, true, NULL
-    UNION ALL SELECT 91303, 'sys.config.value_type', 'boolean', 'boolean', '布尔', 'string', 'info', 3, true, NULL
-    UNION ALL SELECT 91304, 'sys.config.value_type', 'json', 'json', 'JSON', 'string', 'info', 4, true, NULL
-    UNION ALL SELECT 91401, 'sys.audit.category', 'login', 'login', '登录日志', 'string', 'info', 1, true, NULL
-    UNION ALL SELECT 91402, 'sys.audit.category', 'operation', 'operation', '操作日志', 'string', 'info', 2, true, NULL
-    UNION ALL SELECT 91501, 'sys.audit.result', 'success', 'success', '成功', 'string', 'success', 1, true, NULL
-    UNION ALL SELECT 91502, 'sys.audit.result', 'failure', 'failure', '失败', 'string', 'danger', 2, true, NULL
-    UNION ALL SELECT 91601, 'sys.common.enabled', 'enabled', 'true', '启用', 'boolean', 'success', 1, true, NULL
-    UNION ALL SELECT 91602, 'sys.common.enabled', 'disabled', 'false', '停用', 'boolean', 'info', 2, true, NULL
-) seed
-LEFT JOIN system_dict_item existing ON existing.id = seed.id
-    OR (existing.type_code = seed.type_code AND (existing.item_key = seed.item_key OR existing.value = seed.value))
-WHERE existing.id IS NULL;
-
+-- ── 种子数据 ──
+-- 契约字典只补缺失成员；再次执行只同步展示属性。
 -- #region lambo:generated
 -- Lambo 字典初始化数据 v2
 -- 契约：docs/contracts/category.json
