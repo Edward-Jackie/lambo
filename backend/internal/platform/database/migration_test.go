@@ -163,8 +163,8 @@ func TestBaselineMigrationScriptIsParsable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 1 || migrations[0].Version != 1 || migrations[0].Name != "init" {
-		t.Fatalf("基线应只有 000001_init.up.sql，实际：%#v", migrations)
+	if len(migrations) == 0 || migrations[0].File != "000001_init.up.sql" {
+		t.Fatal("首个版本必须是 000001_init.up.sql，后续版本按编号扩展")
 	}
 	statements := splitStatements(migrations[0].SQL)
 	if len(statements) < 18 {

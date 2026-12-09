@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -104,5 +106,47 @@ func TestValidateBootstrapNeedsPasswords(t *testing.T) {
 func TestValidateNil(t *testing.T) {
 	if err := Validate(nil); err == nil {
 		t.Fatal("nil 配置应返回错误")
+	}
+}
+
+func TestLoadPrivateConfigAndDSNOverride(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("LAMBO_POSTGRES_DSN", "")
+	for _, file := range []struct{ name, content string }{
+		{"private.json", `{"data":{"postgres":{"dsn":"local-private"}}}`}, {"private.yml", "data:\n  postgres:\n    dsn: local-private\n"},
+	} {
+		path := filepath.Join(temp, file.name)
+		if err := os.WriteFile(path, []byte(file.content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("APP_CONF", path)
+		conf, err := Load("")
+		if err != nil || conf.GetString("data.postgres.dsn") != "local-private" {
+			t.Fatalf("私有配置未被读取：%s, %v", file.name, err)
+		}
+	}
+	t.Setenv("LAMBO_POSTGRES_DSN", "env-target")
+	conf, err := Load("")
+	if err != nil || conf.GetString("data.postgres.dsn") != "env-target" {
+		t.Fatal("环境变量未覆盖文件")
+	}
+	t.Setenv("APP_CONF", filepath.Join(temp, "missing.json"))
+	if _, err := Load(""); err == nil {
+		t.Fatal("显式不存在的配置必须拒绝")
+	}
+}
+
+func TestValidateFreshBootstrapCredentials(t *testing.T) {
+	c := viper.New()
+	for _, role := range []string{"admin", "reader"} {
+		c.Set("bootstrap."+role+"_username", role)
+		c.Set("bootstrap."+role+"_password", "仅供测试的初始化密码")
+	}
+	if err := ValidateBootstrap(c); err != nil {
+		t.Fatal(err)
+	}
+	c.Set("bootstrap.reader_username", "admin")
+	if err := ValidateBootstrap(c); err == nil {
+		t.Fatal("初始账号禁止同名")
 	}
 }
