@@ -22,6 +22,7 @@ backend/data/uploads/
 # 设备与编辑器状态
 .DS_Store
 .idea/
+.openidea/
 
 # 本地验证与临时产物
 .artifacts/
