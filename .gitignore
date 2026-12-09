@@ -27,6 +27,7 @@ backend/data/uploads/
 # 本地验证与临时产物
 .artifacts/
 .tmp/
+.archify/
 
 # AI 工具的项目数据与本地记忆，不随仓库分发
 .workbuddy/

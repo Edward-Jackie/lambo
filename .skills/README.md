@@ -5,5 +5,6 @@
 | 技能 | 用途 |
 | --- | --- |
 | [diagram-design](diagram-design/SKILL.md) | 在编码前展示功能流程、页面结构、角色协作或数据模型，输出可本地打开的 HTML 开发图。 |
+| [archify](archify/SKILL.md) | 绘制架构、时序、数据流、状态流转、ER 图、时间线等图，或把结论做成一页说明页；需要明确指定或上述图型时使用。 |
 
-Codex 可通过仓库内的 `.agents/skills/diagram-design` 发现同一入口。在项目根目录运行 `python3 .skills/diagram-design/resolve.py` 可查看实际使用的技能目录。优先使用本机已安装的公共技能。首次在没有安装该技能的机器使用时，需要 Git 和网络，后续可从本机缓存离线读取。
+Codex 可通过仓库内的 `.agents/skills/<技能名>` 发现同一入口。在项目根目录运行 `python3 .skills/<技能名>/resolve.py` 可查看实际使用的技能目录。两个技能都优先使用本机已安装的公共技能，首次在没有安装该技能的机器使用时，需要 Git 和网络，后续可从本机缓存离线读取。Archify 另外需要 Node.js 18 及以上版本。
