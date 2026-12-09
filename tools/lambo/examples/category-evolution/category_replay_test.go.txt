@@ -1,0 +1,168 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/Edward-Jackie/lambo/backend/cmd/server/wire"
+	"github.com/Edward-Jackie/lambo/backend/internal/platform/database"
+	"github.com/Edward-Jackie/lambo/backend/pkg/config"
+	"github.com/Edward-Jackie/lambo/backend/pkg/log"
+	"go.uber.org/zap"
+)
+
+func TestCategoryEvolutionReplay(t *testing.T) {
+	phase := os.Getenv("LAMBO_EVO_PHASE")
+	if phase == "" {
+		t.Skip("仅由分类演练脚本调用")
+	}
+	conf, err := config.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := &log.Logger{Logger: zap.NewNop()}
+	db, closeDB, err := database.NewScriptDb(conf, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := db.Exec(sql, args...).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	scalar := func(sql string, args ...any) string {
+		t.Helper()
+		var value string
+		if err := db.Raw(sql, args...).Scan(&value).Error; err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	must := func(ok bool, label string, args ...any) {
+		t.Helper()
+		if !ok {
+			t.Fatalf(label, args...)
+		}
+	}
+	const grant = `SELECT r.id,m.id FROM system_role r CROSS JOIN system_menu m
+		WHERE r.code='reader' AND m.permission='catalog:category:update'`
+	const dict = `SELECT value FROM system_dict_item WHERE type_code='category_categorystatus' AND item_key='Disabled'`
+	const legacy = "演练分类-历史"
+	if phase == "prepare" {
+		schema := os.Getenv("LAMBO_EVO_SCHEMA")
+		must(regexp.MustCompile(`^evo_[a-z0-9_]+$`).MatchString(schema), "验收 schema 名称无效")
+		must(scalar("SELECT current_database()") == os.Getenv("LAMBO_EVO_DATABASE"), "连接的数据库与指定验收库不一致")
+		exec("CREATE SCHEMA " + schema)
+		t.Logf("PostgreSQL %s，独立 schema %s", scalar("SHOW server_version"), schema)
+		return
+	}
+	must(scalar("SELECT current_schema()") == os.Getenv("LAMBO_EVO_SCHEMA"), "当前 schema 与验收配置不一致")
+	switch phase {
+	case "mark-invalid":
+		exec("INSERT INTO category(name,status,sort) VALUES ('演练分类-非法旧值',9,0)")
+		return
+	case "after-failure":
+		must(scalar("SELECT count(*)::text FROM schema_migrations WHERE version=6") == "0", "失败迁移不能登记版本")
+		must(scalar("SELECT status::text FROM category WHERE name=?", legacy) == "0", "失败迁移改动了历史值")
+		must(scalar("SELECT count(*)::text FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='category' AND column_name='code'") == "0", "失败迁移留下了新列")
+		must(scalar(dict) == "0", "失败迁移改动了字典")
+		exec("DELETE FROM category WHERE name='演练分类-非法旧值'")
+		t.Log("非法旧值拒绝，DDL、历史值、字典和迁移版本均已回滚")
+		return
+	case "reupgrade":
+		must(scalar("SELECT status::text FROM category WHERE name=?", legacy) == "2", "重升状态错误")
+		must(scalar("SELECT code FROM category WHERE name='演练分类-回退保留'") == "keep-v2-code", "重升覆盖了 v2 写入的编码")
+		must(scalar("SELECT count(*)::text FROM schema_migrations WHERE version=6") == "1", "重复升级出现额外版本记录")
+		t.Log("回退后重升和重复执行成功，保留 v2 业务编码")
+		return
+	}
+
+	engine, cleanup, err := wire.NewWire(conf, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	request := func(token, method, path, body string, status int) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		must(rec.Code == status, "%s %s = %d，预期 %d：%s", method, path, rec.Code, status, rec.Body.String())
+		var result struct{ Data map[string]any }
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Data
+	}
+	login := func(name string) string {
+		t.Helper()
+		body := fmt.Sprintf(`{"username":%q,"password":%q}`, name, os.Getenv("LAMBO_EVO_ACCOUNT_PASSWORD"))
+		token, _ := request("", "POST", "/api/auth/login", body, 200)["accessToken"].(string)
+		must(token != "", "%s 未取得会话", name)
+		return token
+	}
+	admin, reader := login("admin"), login("reader")
+	const categories = "/api/categories"
+	const baseBody = `{"name":"演练分类-历史","status":0,"sort":0,"remark":"升级前备注"}`
+	switch phase {
+	case "v1":
+		exec("UPDATE system_role SET data_scope='all' WHERE code='reader'")
+		exec("INSERT INTO lambo_role_menus(role_id,menu_id) " + grant + " ON CONFLICT DO NOTHING")
+		created := request(admin, "POST", categories, baseBody, 200)
+		row := fmt.Sprintf("%s/%.0f", categories, created["id"])
+		request(reader, "PUT", row, baseBody, 200)
+		data := request(admin, "GET", categories+"?status=0&name=演练分类", "", 200)
+		must(data["total"] == float64(1), "筛选结果错误")
+		request(admin, "POST", categories, strings.Replace(baseBody, `"status":0`, `"status":9`, 1), 400)
+		request(reader, "POST", categories, baseBody, 403)
+		must(scalar(dict) == "0", "v1 字典初值错误")
+		t.Log("v1 实测：管理员新增和组合筛选通过；非法状态 400；读者新增 403，演练中的既有编辑权 200")
+	case "v2":
+		id := scalar("SELECT id::text FROM category WHERE name=?", legacy)
+		row := categories + "/" + id
+		old := request(admin, "GET", row, "", 200)
+		must(old["status"] == float64(2) && old["code"] == "legacy-"+id && old["remark"] == "升级前备注", "旧记录回读错误：%v", old)
+		must(scalar(dict) == "2", "字典没有随旧状态值迁移")
+		comment := scalar("SELECT col_description('category'::regclass,attnum) FROM pg_attribute WHERE attrelid='category'::regclass AND attname='code'")
+		must(strings.Contains(comment, "分类编码"), "数据库字段备注未落地")
+		data := request(admin, "GET", categories+"?status=2&code=legacy-", "", 200)
+		must(data["total"] == float64(1), "新字段和状态组合筛选错误：%v", data)
+		const newBody = `{"name":"演练分类-回退保留","status":2,"sort":0,"code":"keep-v2-code"}`
+		created := request(admin, "POST", categories, newBody, 200)
+		must(created["code"] == "keep-v2-code", "新增编码未按契约落库")
+		newRow := fmt.Sprintf("%s/%.0f", categories, created["id"])
+		newRemark := strings.TrimSuffix(newBody, "}") + `,"remark":"编辑成功"}`
+		request(admin, "PUT", newRow, newRemark, 200)
+		must(request(admin, "GET", newRow, "", 200)["remark"] == "编辑成功", "编辑后详情没有回读新备注")
+		request("", "GET", categories, "", 401)
+		request(admin, "POST", categories, `{"name":"演练分类-缺码","status":1}`, 400)
+		request(admin, "POST", categories, strings.Replace(newBody, `"status":2`, `"status":0`, 1), 400)
+		request(reader, "GET", row, "", 200)
+		request(reader, "POST", categories, newBody, 403)
+		request(reader, "PUT", row, newBody, 403)
+		must(scalar("SELECT name FROM category WHERE id=?", id) == legacy, "拒绝操作修改了记录")
+		t.Log("v2 实测：旧记录状态 0→2、编码回填、原备注保留，组合查询正确；管理员新增 200、缺码和旧值 400，读者读 200、写 403")
+	case "rollback":
+		id := scalar("SELECT id::text FROM category WHERE name=?", legacy)
+		row := categories + "/" + id
+		old := request(admin, "GET", row, "", 200)
+		must(old["status"] == float64(0) && scalar(dict) == "0", "回退未还原旧状态和字典")
+		request(reader, "PUT", row, baseBody, 200)
+		must(scalar("SELECT code FROM category WHERE name='演练分类-回退保留'") == "keep-v2-code", "回退丢失 v2 编码")
+		t.Log("回退实测：v1 API 回读旧状态 0，既有编辑权恢复，v2 编码仍保留")
+	default:
+		t.Fatalf("未知验收阶段 %s", phase)
+	}
+}

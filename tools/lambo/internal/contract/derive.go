@@ -25,6 +25,7 @@ type Schema struct {
 	API                  string            `json:"api"`
 	Permission           string            `json:"permission"`
 	IDType               string            `json:"idType"`
+	BaseFields           []BaseField       `json:"baseFields,omitempty"`
 	Fields               []SchemaField     `json:"fields"`
 	Enums                []SchemaEnum      `json:"enums"`
 	Actions              []ActionDef       `json:"actions"`
@@ -107,6 +108,9 @@ func (c *Contract) Derive() Schema {
 			"frontend/apps/web-ele/src/api/business/" + c.Name + ".ts",
 		},
 	}
+	if c.Design != nil {
+		schema.BaseFields = c.BaseFields()
+	}
 	advanced := len(c.TransactionRules) > 0 || c.Workflow != nil || c.HasConditionalActions()
 	if advanced {
 		// 涉及跨记录事务时不发布通用写接口，只列出本次能够真正生成的文件。
@@ -166,9 +170,10 @@ type Diff struct {
 	Notes         []string `json:"notes"`
 }
 
-// Compare 检查冻结契约演进：已使用存储值不能改号或删除；名称、排序、色调变化不改变存储语义。
+// Compare 检查历史数据、调用方、角色和状态流转受契约演进的影响。
 func Compare(frozen, draft *Contract) Diff {
 	diff := Diff{}
+	compareInterfaces(&diff, frozen, draft)
 	oldEnums, newEnums := frozen.EnumMap(), draft.EnumMap()
 	for name := range newEnums {
 		if _, ok := oldEnums[name]; !ok {
@@ -185,11 +190,21 @@ func Compare(frozen, draft *Contract) Diff {
 		for _, m := range old.Members {
 			oldByKey[m.Key] = m
 		}
+		if old.StorageType != current.StorageType || old.Field != current.Field {
+			diff.Breaking = append(diff.Breaking, fmt.Sprintf("枚举 %s 的存储类型或绑定字段变化，需验证历史值和调用方", name))
+		}
 		newByValue := map[string]EnumMember{}
+		newByKey := map[string]EnumMember{}
 		for _, m := range current.Members {
 			newByValue[canonicalValue(m.Value)] = m
+			newByKey[m.Key] = m
 		}
 		for _, m := range old.Members {
+			if updated, exists := newByKey[m.Key]; !exists {
+				diff.RemovedKeys = append(diff.RemovedKeys, name+"."+m.Key)
+			} else if canonicalValue(updated.Value) != canonicalValue(m.Value) {
+				diff.ChangedValues = append(diff.ChangedValues, fmt.Sprintf("%s.%s：%v → %v", name, m.Key, m.Value, updated.Value))
+			}
 			next, exists := newByValue[canonicalValue(m.Value)]
 			if !exists {
 				diff.Breaking = append(diff.Breaking, fmt.Sprintf("枚举 %s 成员 %s 的存储值 %v 被删除或改号，历史数据将变成未知值", name, m.Key, m.Value))
@@ -205,22 +220,23 @@ func Compare(frozen, draft *Contract) Diff {
 				diff.DisabledKeys = append(diff.DisabledKeys, name+"."+m.Key)
 			}
 		}
-		seen := map[string]bool{}
-		for _, m := range old.Members {
-			seen[m.Key] = true
-		}
 		for _, m := range current.Members {
-			if !seen[m.Key] {
+			if _, exists := oldByKey[m.Key]; !exists {
 				diff.AddedMembers = append(diff.AddedMembers, name+"."+m.Key)
 			}
 		}
-		_ = oldByKey
 	}
 	sort.Strings(diff.AddedEnums)
 	sort.Strings(diff.AddedMembers)
 	sort.Strings(diff.DisabledKeys)
 	sort.Strings(diff.RenamedLabels)
+	sort.Strings(diff.RemovedKeys)
+	sort.Strings(diff.ChangedValues)
 	sort.Strings(diff.Breaking)
+	sort.Strings(diff.Notes)
+	for _, item := range diff.ChangedValues {
+		diff.Notes = append(diff.Notes, "存储值映射 "+item)
+	}
 	if len(diff.RenamedLabels) > 0 {
 		diff.Notes = append(diff.Notes, "中文名称变化不影响存储值与状态语义，生成的字典展示文案需同步发布")
 	}
@@ -228,7 +244,7 @@ func Compare(frozen, draft *Contract) Diff {
 		diff.Notes = append(diff.Notes, "停用成员不再进入新增可选范围，历史值仍按「已停用」回显")
 	}
 	if len(diff.Breaking) == 0 {
-		diff.Notes = append(diff.Notes, "未发现破坏性变更；新增成员与停用路径可安全发布")
+		diff.Notes = append(diff.Notes, "未发现契约兼容性阻断，运行结果仍需验收")
 	}
 	return diff
 }

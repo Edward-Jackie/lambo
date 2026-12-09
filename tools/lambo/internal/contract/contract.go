@@ -19,6 +19,8 @@ import (
 // Contract 覆盖 plan.md 12.2 的必要维度：标识与版本、领域边界、字段、枚举、动作与状态、
 // 前后端接口、数据范围与验收场景。普通 CRUD 可不定义动作，标记为「不适用」。
 type Contract struct {
+	Design           *DraftDesign      `json:"design,omitempty"`
+	Evolution        *EvolutionPlan    `json:"evolution,omitempty"`
 	ParentRouteName  string            `json:"parentRouteName,omitempty"`
 	AccessRules      []AccessRule      `json:"accessRules,omitempty"`
 	Page             *PageDef          `json:"page,omitempty"`

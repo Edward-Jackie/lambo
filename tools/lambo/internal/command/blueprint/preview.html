@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ .Contract.Title }} · 蓝图草稿</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #f5f2eb;
+  --sheet: #fffdf8;
+  --ink: #172c26;
+  --muted: #52635b;
+  --line: #cdd5ca;
+  --strong: #224f40;
+  --tint: #e6eee4;
+  --warning: #8e4021;
+  --warning-bg: #f7eee1;
+  --sans: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --serif: "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  --mono: "SFMono-Regular", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 20px; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.6 var(--sans); }
+a { color: var(--strong); text-underline-offset: 3px; }
+a:focus-visible, input:focus-visible, summary:focus-visible, .scroll:focus-visible {
+  outline: 2px solid var(--strong); outline-offset: 4px;
+}
+[hidden] { display: none !important; }
+h1, h2, h3, p, figure, dl, dd { margin: 0; }
+h1 { margin-block: .15em .25em; font: 700 clamp(2.4rem, 6vw, 4.8rem)/1.14 var(--serif); letter-spacing: -.05em; }
+h2 { font: 700 clamp(1.6rem, 3vw, 2.15rem)/1.25 var(--serif); }
+h3 { font-size: 1rem; line-height: 1.4; }
+p { overflow-wrap: anywhere; }
+code, .mono { font: .87em/1.5 var(--mono); overflow-wrap: anywhere; }
+small, .subtle { color: var(--muted); }
+.shell { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: clamp(24px, 5vw, 72px); max-width: 1300px; margin: auto; padding: 42px clamp(20px, 4vw, 64px) 76px; }
+aside { min-width: 0; }
+nav { position: sticky; top: 28px; }
+nav .brand { padding: 10px 0 15px; border-bottom: 2px solid var(--strong); font-weight: 700; }
+nav ul { margin: 9px 0; padding: 0; list-style: none; }
+nav a { display: block; padding: 8px 3px; border-bottom: 1px solid var(--line); text-decoration: none; }
+nav a:hover { background: var(--tint); }
+main { min-width: 0; }
+header { padding: 28px 0 24px; border-top: 4px solid var(--strong); }
+.module { color: var(--strong); font-weight: 700; }
+.lead { max-width: 68ch; color: var(--muted); font-size: 1.05rem; }
+.meta { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); margin-top: 22px; border: 1px solid var(--line); background: var(--sheet); }
+.meta div { min-width: 0; padding: 10px 14px; }
+.meta div:nth-child(even) { border-left: 1px solid var(--line); }
+.meta div:nth-child(n+3) { border-top: 1px solid var(--line); }
+.meta dt, .facts dt { color: var(--muted); font-size: .82rem; font-weight: 600; }
+.callout { margin-top: 14px; padding: 10px 14px; border-left: 3px solid var(--warning); background: var(--warning-bg); color: var(--warning); }
+.callout a { color: inherit; }
+section { border-top: 1px solid var(--line); padding: 26px 0 34px; }
+.section-title { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 14px; }
+.subheading { margin: 18px 0 8px; }
+.subjects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.subject { min-width: 0; padding: 13px 16px; border: 1px solid var(--line); background: var(--sheet); }
+.subject.primary { border-top: 3px solid var(--strong); background: var(--tint); }
+.subject p, .subject small { display: block; margin-top: 5px; }
+.kind { color: var(--strong); font-size: .82rem; font-weight: 700; }
+.scroll { min-width: 0; overflow-x: auto; border: 1px solid var(--line); background: var(--sheet); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+thead th { color: var(--muted); background: #eff0e9; font-size: .85rem; }
+tbody th { font-weight: 600; }
+tbody tr:last-child > * { border-bottom: 0; }
+tbody tr:nth-child(even) { background: #f8f7f0; }
+.wide { min-width: 560px; }
+.fields { min-width: 660px; }
+.fields td:first-child, .fields th:first-child { width: 17%; }
+.fields td:last-child, .fields th:last-child { width: 35%; }
+.empty { padding: 12px; background: var(--sheet); border: 1px dashed var(--line); color: var(--muted); }
+details { background: var(--sheet); border: 1px solid var(--line); }
+details + details { margin-top: 7px; }
+summary { cursor: pointer; padding: 10px 14px; font-weight: 600; }
+summary:hover { background: var(--tint); }
+summary small { font-weight: 400; margin-left: .55em; }
+.detail { padding: 0 14px 14px; }
+.flow { border-left: 3px solid var(--strong); }
+.flow[data-kind="denied"], .flow[data-kind="recovery"] { border-left-color: var(--warning); }
+.flow-steps { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 0; margin: 10px 0; list-style: none; }
+.flow-steps li { position: relative; padding: 5px 9px; border: 1px solid var(--line); background: var(--tint); overflow-wrap: anywhere; }
+.flow-steps li:not(:last-child)::after { position: absolute; right: -17px; color: var(--muted); content: "→"; }
+.flow-steps li:last-child { background: var(--sheet); border-color: var(--strong); }
+.outcome { border-top: 1px solid var(--line); padding-top: 7px; }
+.search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 14px 0 8px; }
+.search input { flex: 0 1 270px; width: 100%; padding: 8px 10px; border: 1px solid var(--line); background: var(--sheet); color: var(--ink); font: inherit; }
+.notes { padding-left: 1.25em; }
+.notes li + li { margin-top: 5px; }
+.issues { padding: 10px 12px; margin: 9px 0; border: 1px solid var(--line); background: var(--sheet); }
+.facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; padding: 1px; background: var(--line); }
+.facts div { padding: 10px 12px; background: var(--sheet); }
+.facts dd { overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .shell { display: block; padding-top: 12px; }
+  nav { position: static; }
+  nav .brand { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  nav ul { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-bottom: 15px; }
+  nav a { border-bottom: 0; padding: 5px 0; }
+  header { padding-top: 17px; }
+  .subjects, .facts { grid-template-columns: minmax(0, 1fr); }
+  .meta { grid-template-columns: minmax(0, 1fr); }
+  .meta div:nth-child(even) { border-left: 0; }
+  .meta div:nth-child(n+2) { border-top: 1px solid var(--line); }
+  .flow-steps { display: grid; gap: 14px; }
+  .flow-steps li:not(:last-child)::after { top: 100%; left: 10px; content: "↓"; font-size: 11px; }
+  .section-title { display: block; }
+}
+@media print {
+  body { background: #fff; }
+  .shell { display: block; padding: 0; }
+  aside, .search { display: none; }
+  .scroll { overflow: visible; }
+  .wide, .fields { min-width: 0; }
+  h1, h2, h3 { break-after: avoid; }
+  .subject, tr { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <nav aria-label="蓝图章节">
+      <div class="brand">Lambo · 蓝图草稿</div>
+      <ul>
+        <li><a href="#overview">概览</a></li>
+        <li><a href="#subjects">主体与权限</a></li>
+        <li><a href="#flows">流转与状态</a></li>
+        <li><a href="#fields">字段与冗余</a></li>
+        <li><a href="#evolution">变更影响</a></li>
+        <li><a href="#acceptance">验收场景</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <main>
+    <header id="overview">
+      <p class="module"><code>{{ .Contract.Name }}</code> · 契约 v{{ .Contract.Version }}</p>
+      <h1>{{ .Contract.Title }}</h1>
+      <p class="lead">{{ if .Contract.Requirement }}{{ .Contract.Requirement }}{{ else }}{{ .Contract.Description }}{{ end }}</p>
+      <dl class="meta">
+        <div><dt>业务入口</dt><dd>{{ with .Contract.Page }}<code>{{ .Path }}</code> · {{ end }}<code>{{ .Contract.API }}</code></dd></div>
+        <div><dt>契约摘要</dt><dd><code>{{ .Schema.ContractHash }}</code></dd></div>
+        <div><dt>发布对照</dt><dd>{{ with .Released }}<a href="#evolution">v{{ .Version }}</a>{{ else }}未登记{{ end }}</dd></div>
+        <div><dt>设计检查</dt><dd>{{ if .Audit.Issues }}<a href="#review">{{ if .Audit.Passed }}有待核对项{{ else }}有阻断项{{ end }}</a>{{ else }}本次检查通过{{ end }}</dd></div>
+      </dl>
+      {{ if .Diff.Breaking }}<p class="callout"><a href="#evolution">{{ len .Diff.Breaking }} 项不兼容变更</a>，审阅后核对迁移与回退。</p>{{ end }}
+    </header>
+
+    <section id="subjects">
+      <div class="section-title"><h2>主体与权限</h2></div>
+      {{ if and .Contract.Design .Contract.Design.Subjects }}
+      <div class="subjects">
+        {{ range .Contract.Design.Subjects }}
+        <article class="subject {{ .Kind }}">
+          <div class="kind">{{ subjectKind .Kind }}</div>
+          <h3>{{ .Name }}</h3>
+          <p>{{ .Responsibility }}</p>
+          <small>{{ .Identity }}</small>
+        </article>
+        {{ end }}
+      </div>
+      {{ else }}<p class="empty">主体待登记。需要补齐主要主体、执行角色和关联主体的标识、归属与职责。</p>{{ end }}
+      {{ if .Contract.DataScope.Rule }}<p class="subheading">{{ .Contract.DataScope.Rule }}</p>{{ end }}
+      {{ if .Contract.AccessRules }}
+      <h3 class="subheading" id="access-title">权限矩阵</h3>
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="access-title">
+        <table class="wide">
+          <thead><tr><th>角色</th><th>入口与权限</th><th>用途与范围</th><th>允许</th><th>拒绝</th></tr></thead>
+          <tbody>{{ range .Contract.AccessRules }}
+            <tr><th scope="row">{{ .Role }}</th><td>{{ .Entry }}<br><code>{{ .Permission }}</code></td><td>{{ if eq .Mode "delegate" }}委派{{ else }}执行{{ end }} · {{ .Scope }}</td><td>{{ .AllowScenario }}</td><td>{{ .DenyScenario }}</td></tr>
+          {{ end }}</tbody>
+        </table>
+      </div>
+      {{ else }}<p class="subheading subtle">权限前缀 <code>{{ .Contract.Permission }}</code>，角色和范围待在契约登记。</p>{{ end }}
+    </section>
+
+    <section id="flows">
+      <div class="section-title"><h2>流转与状态</h2><small>展开路径查看入口、步骤与结果</small></div>
+      {{ if and .Contract.Design .Contract.Design.Flows }}
+      {{ range .Contract.Design.Flows }}
+      <details class="flow" data-kind="{{ .Kind }}"{{ if eq .Kind "main" }} open{{ end }}>
+        <summary>{{ .Name }} <small>{{ flowKind .Kind }} · {{ .Subject }}</small></summary>
+        <div class="detail">
+          <p class="subtle">{{ .Entry }}</p>
+          <ol class="flow-steps" aria-label="流程步骤">{{ range .Steps }}<li>{{ . }}</li>{{ end }}</ol>
+          <p class="outcome"><strong>预期结果</strong> {{ .Expect }}</p>
+        </div>
+      </details>
+      {{ end }}
+      {{ else if not .Contract.Actions }}<p class="empty">业务路径待登记。先列主流程，再补分支、拒绝及恢复路径。</p>{{ end }}
+      {{ if .Contract.Actions }}
+      <h3 class="subheading" id="actions-title">状态动作</h3>
+      {{ with .Contract.Workflow }}
+      <p class="subheading">初态 {{ range .Initial }}<code>{{ .To }}</code>{{ if .When }}（{{ .When }}）{{ end }} {{ end }}{{ if .Terminals }}· 终态 {{ join .Terminals "、" }}{{ end }}</p>
+      {{ end }}
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="actions-title"><table class="wide">
+        <thead><tr><th>动作</th><th>状态变化</th><th>权限与范围</th><th>条件与失败反馈</th></tr></thead>
+        <tbody>{{ range .Contract.Actions }}
+          <tr><th scope="row">{{ .Label }}<br><code>{{ .Name }}</code></th><td>{{ join .From "／" }} → {{ .TargetDescription }}</td><td><code>{{ .Permission }}</code><br>{{ .Scope }}</td><td>{{ .Guard }}{{ if .Failure }}<br>{{ .Failure }}{{ end }}{{ if .Transactions }}<br>事务执行{{ end }}</td></tr>
+        {{ end }}</tbody>
+      </table></div>
+      {{ end }}
+      {{ with .Contract.TransactionRules }}
+      <h3 class="subheading">跨记录事务</h3>
+      <ul class="notes">{{ range . }}<li><strong>{{ .Name }}</strong> · {{ join .Participants "、" }}<br>{{ .Invariant }}</li>{{ end }}</ul>
+      {{ end }}
+    </section>
+
+    <section id="fields">
+      <div class="section-title"><h2>字段与冗余</h2></div>
+      <h3 class="subheading" id="base-title">基础字段</h3>
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="base-title"><table class="wide">
+        <thead><tr><th>字段</th><th>类型</th><th>赋值时点</th><th>备注</th></tr></thead>
+        <tbody>{{ range .Contract.BaseFields }}
+          <tr><th scope="row"><code>{{ .Name }}</code></th><td>{{ .Type }}</td><td>{{ .Assignment }}</td><td>{{ .Description }}</td></tr>
+        {{ end }}</tbody>
+      </table></div>
+
+      <h3 class="subheading" id="field-title">业务字段</h3>
+      <div class="search" id="field-search" hidden>
+        <label for="field-query">筛选字段</label>
+        <input id="field-query" type="search" placeholder="输入字段名、类型或备注" autocomplete="off">
+        <span class="subtle" id="field-count" aria-live="polite"></span>
+      </div>
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="field-title"><table class="fields">
+        <thead><tr><th>字段</th><th>类型</th><th>必填 / 默认值</th><th>写入与约束</th><th>备注</th></tr></thead>
+        <tbody id="field-rows">{{ range .Schema.Fields }}
+          <tr><th scope="row">{{ .Label }}<br><code>{{ .Name }}</code></th><td>{{ if .Enum }}<code>{{ .Enum }}</code>{{ else }}<code>{{ .Type }}</code>{{ end }}</td>
+          <td>{{ if .Required }}必填{{ else }}可选{{ end }}{{ if ne .Default nil }}<br>默认 <code>{{ .Default }}</code>{{ end }}</td>
+          <td>{{ if eq .ModifyPolicy "backend" }}后端赋值{{ else if eq .ModifyPolicy "action" }}动作专属{{ else if .ReadOnly }}只读{{ else }}可编辑{{ end }}{{ if .MaxLength }} · 长度 ≤ {{ .MaxLength }}{{ end }}{{ if .Search }} · 可筛选{{ end }}{{ if .Unique }} · 唯一{{ end }}{{ if .Sensitive }} · 敏感{{ end }}</td>
+          <td>{{ if .Description }}{{ .Description }}{{ else }}<span class="subtle">待补字段说明</span>{{ end }}</td></tr>
+        {{ end }}</tbody>
+      </table></div>
+
+      {{ range .Contract.Enums }}
+      <details class="subheading">
+        <summary>{{ .Description }} <small><code>{{ .Name }}</code></small></summary>
+        <div class="detail scroll" tabindex="0" role="region" aria-label="{{ .Name }} 枚举成员"><table class="wide">
+          <thead><tr><th>标识</th><th>存储值</th><th>名称</th><th>可选范围</th><th>备注</th></tr></thead>
+          <tbody>{{ range .Members }}<tr><th scope="row"><code>{{ .Key }}</code></th><td><code>{{ .Value }}</code></td><td>{{ .Label }}</td><td>{{ if .Disabled }}仅历史回显{{ else }}可选{{ end }}</td><td>{{ .Description }}</td></tr>{{ end }}</tbody>
+        </table></div>
+      </details>
+      {{ end }}
+
+      <h3 class="subheading" id="copies-title">冗余取舍</h3>
+      {{ if and .Contract.Design .Contract.Design.Redundancy }}
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="copies-title"><table class="wide">
+        <thead><tr><th>字段</th><th>权威来源</th><th>保留理由</th><th>一致性规则</th></tr></thead>
+        <tbody>{{ range .Contract.Design.Redundancy }}<tr><th scope="row"><code>{{ .Field }}</code></th><td>{{ .Source }}</td><td>{{ .Reason }}</td><td>{{ .Consistency }}</td></tr>{{ end }}</tbody>
+      </table></div>
+      {{ else if and .Contract.Design (ne .Contract.Design.Redundancy nil) }}
+      <p class="empty">当前设计无需冗余字段。</p>
+      {{ else }}<p class="empty">冗余取舍待登记。</p>{{ end }}
+    </section>
+
+    <section id="evolution">
+      <div class="section-title"><h2>变更影响</h2></div>
+      {{ with .Released }}<p>对照 v{{ .Version }} · <code>{{ .ContractHash }}</code></p>{{ else }}<p class="empty">尚未登记发布基线。</p>{{ end }}
+      {{ if .Diff.Breaking }}
+      <div class="callout"><h3>不兼容变更</h3><ul class="notes">{{ range .Diff.Breaking }}<li>{{ . }}</li>{{ end }}</ul></div>
+      {{ end }}
+      {{ with .Diff.Notes }}<ul class="notes">{{ range . }}<li>{{ . }}</li>{{ end }}</ul>{{ end }}
+      {{ with .Contract.Evolution }}
+      <h3 class="subheading">升级与回退方案</h3>
+      <dl class="facts">
+        <div><dt>历史数据</dt><dd>{{ .Data }}</dd></div>
+        <div><dt>调用方</dt><dd>{{ .Callers }}</dd></div>
+        <div><dt>角色</dt><dd>{{ .Roles }}</dd></div>
+        <div><dt>升级与失败恢复</dt><dd>{{ .Upgrade }}</dd></div>
+        <div><dt>回退和数据保留</dt><dd>{{ .Rollback }}</dd></div>
+        <div><dt>发布来源</dt><dd><code>{{ .From }}</code></dd></div>
+      </dl>
+      {{ end }}
+      {{ if .Audit.Issues }}
+      <h3 class="subheading" id="review">设计检查</h3>
+      <ul class="notes">{{ range .Audit.Issues }}<li>{{ if .Blocking }}<strong>阻断：</strong>{{ end }}{{ .Message }}</li>{{ end }}</ul>
+      {{ end }}
+    </section>
+
+    <section id="acceptance">
+      <div class="section-title"><h2 id="scenarios-title">验收场景</h2><small>设计预期</small></div>
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="scenarios-title"><table class="wide">
+        <thead><tr><th>场景</th><th>规则</th><th>预期</th></tr></thead>
+        <tbody>{{ range .Contract.Scenarios }}
+          <tr><th scope="row">{{ .Name }}</th><td>{{ .Rule }}</td><td>{{ .Expect }}{{ with .Concurrent }}<br>并发准备：{{ .Setup }} · {{ join .Actions "、" }}{{ end }}</td></tr>
+        {{ end }}</tbody>
+      </table></div>
+      {{ with .Schema.Gaps }}
+      <details class="subheading"><summary>待补的实现</summary>
+        <div class="detail"><ul class="notes">{{ range . }}<li><strong>{{ .Rule }}</strong> · {{ .Reason }}<br>{{ .Action }}</li>{{ end }}</ul></div>
+      </details>
+      {{ end }}
+    </section>
+  </main>
+</div>
+<script>
+const query = document.querySelector('#field-query');
+const rows = [...document.querySelectorAll('#field-rows tr')];
+const count = document.querySelector('#field-count');
+
+function filterFields() {
+  const value = query.value.trim().toLocaleLowerCase();
+  let visible = 0;
+  for (const row of rows) {
+    row.hidden = value !== '' && !row.textContent.toLocaleLowerCase().includes(value);
+    visible += Number(!row.hidden);
+  }
+  count.textContent = visible === 0 ? '没有匹配的字段' : `显示 ${visible} / ${rows.length} 个字段`;
+}
+
+document.querySelector('#field-search').hidden = false;
+query.addEventListener('input', filterFields);
+filterFields();
+</script>
+</body>
+</html>

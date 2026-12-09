@@ -31,7 +31,13 @@ const draftTemplate = `# {{ .Contract.Title }} — 设计草图
 {{ if .Contract.DataScope.Rule }}
 - 数据范围：{{ .Contract.DataScope.Rule }}（归属字段 ` + "`{{ .Contract.DataScope.OwnerField }}、{{ .Contract.DataScope.DeptField }}`" + `），由后端执行，不依赖前端隐藏。
 {{ end }}
-## 2. 角色与入口
+## 2. 主体、职责与角色入口
+
+{{ if .Contract.Design }}| 主体 | 类型 | 标识与归属 | 职责 |
+| --- | --- | --- | --- |
+{{ range .Contract.Design.Subjects }}| {{ .Name | cell }} | {{ subjectKind .Kind }} | {{ .Identity | cell }} | {{ .Responsibility | cell }} |
+{{ end }}{{ else }}待补齐主要业务主体、执行角色和关联主体，注明各自的唯一标识、归属与职责。
+{{ end }}
 
 {{ if .Contract.Page }}菜单：{{ .Contract.Page.Path }}（{{ .Contract.Page.RouteName }}），组件 {{ .Contract.Page.Component }}。{{ if .Contract.Page.Modules }}参与模块：{{ range .Contract.Page.Modules }}{{ . }} {{ end }}。{{ end }}
 {{ end }}{{ if .Contract.AccessRules }}| 角色 | 入口 | 权限码 | 用途 | 数据范围 | 允许场景 | 拒绝场景 |
@@ -39,13 +45,27 @@ const draftTemplate = `# {{ .Contract.Title }} — 设计草图
 {{ range .Contract.AccessRules }}| {{ .Role }} | {{ .Entry }} | {{ .Permission }} | {{ if eq .Mode "execute" }}执行业务{{ else }}委派授权{{ end }} | {{ .Scope }} | {{ .AllowScenario }} | {{ .DenyScenario }} |
 {{ end }}{{ else }}契约尚未登记角色权限矩阵。开发前由业务负责人确认角色、入口、权限码、数据范围、委派边界及正反验收场景。
 {{ end }}
-## 3. Domain 契约：字段
+## 3. Domain 契约：基础字段、业务字段与冗余
 
-| 字段 | 中文含义 | 类型 | 枚举引用 | 必填 | 查询 | 只读 | 修改策略 | 说明 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-{{ range .Contract.Fields }}| ` + "`{{ .Name }}`" + ` | {{ .Label }} | {{ .Type }}{{ if .Enum }} → {{ .Enum }}{{ end }} | {{ if .Enum }}` + "`{{ .Enum }}`" + `{{ else }}—{{ end }} | {{ if .Required }}是{{ else }}否{{ end }} | {{ if .Search }}是{{ else }}否{{ end }} | {{ if .ReadOnly }}是{{ else }}否{{ end }} | {{ if .ModifyPolicy }}{{ .ModifyPolicy }}{{ else }}editable{{ end }} | {{ .Description }} |
+| 基础字段 | 类型 | 赋值方与时点 | 备注 |
+| --- | --- | --- | --- |
+{{ range .Contract.BaseFields }}| {{ .Name | cell }} | {{ .Type | cell }} | {{ .Assignment | cell }} | {{ .Description | cell }} |
 {{ end }}
-> 只读与动作专属字段不会进入通用可编辑提交体；关键状态只能由动作接口变更。
+普通 CRUD 由模板提供基础字段。流程模块在手写模型和迁移中核对相应字段。提交、审核、生效等业务时间按需要单独定义，写明可空条件、赋值方和时区。
+
+| 业务字段 | 中文名 | 类型 | 必填 | 默认值 | 查询 | 赋值或修改策略 | 约束 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{{ range .Contract.Fields }}| {{ .Name }} | {{ .Label | cell }} | {{ .Type }}{{ if .Enum }} → {{ .Enum }}{{ end }}{{ if .BusinessType }}（{{ .BusinessType | cell }}）{{ end }} | {{ if .Required }}是{{ else }}否{{ end }} | {{ if ne .Default nil }}{{ printf "%v" .Default | cell }}{{ else }}—{{ end }} | {{ if .Search }}是{{ else }}否{{ end }} | {{ if .ModifyPolicy }}{{ .ModifyPolicy }}{{ else if .ReadOnly }}readonly{{ else }}editable{{ end }} | {{ if .Unique }}唯一；{{ end }}{{ if .MaxLength }}长度 ≤ {{ .MaxLength }}；{{ end }}{{ if .Sensitive }}敏感；{{ end }}{{ if .ReadOnly }}只读{{ end }} | {{ if .Description }}{{ .Description | cell }}{{ else }}待补齐含义与赋值规则{{ end }} |
+{{ end }}
+只读与动作专属字段不会进入通用可编辑提交体；关键状态只能由动作接口变更。
+
+{{ if .Contract.Design }}{{ if .Contract.Design.Redundancy }}| 冗余字段 | 来源 | 保留原因 | 写入与一致性 |
+| --- | --- | --- | --- |
+{{ range .Contract.Design.Redundancy }}| {{ .Field | cell }} | {{ .Source | cell }} | {{ .Reason | cell }} | {{ .Consistency | cell }} |
+{{ end }}{{ else if ne .Contract.Design.Redundancy nil }}当前设计无需冗余字段。
+{{ else }}待确认冗余取舍。确认无需冗余后，在 design.redundancy 填空数组。
+{{ end }}{{ else }}待确认冗余取舍。需要快照或查询冗余时，写清来源、保留原因、同步时点和失败处理。
+{{ end }}
 
 ## 4. Domain 契约：具名枚举
 
@@ -59,7 +79,13 @@ const draftTemplate = `# {{ .Contract.Title }} — 设计草图
 {{ end }}
 {{ end }}{{ else }}本实体无枚举定义。{{ end }}
 
-## 5. 动作与状态流转
+## 5. 不同流转、动作与状态
+
+{{ if .Contract.Design }}| 流转 | 类型 | 执行主体 | 页面或接口入口 | 步骤 | 可观察结果 |
+| --- | --- | --- | --- | --- | --- |
+{{ range .Contract.Design.Flows }}| {{ .Name | cell }} | {{ flowKind .Kind }} | {{ .Subject | cell }} | {{ .Entry | cell }} | {{ join .Steps " → " | cell }} | {{ .Expect | cell }} |
+{{ end }}{{ else }}待按实际入口梳理主流程、条件分支、拒绝及恢复路径。写清执行主体、输入与落库结果。
+{{ end }}
 
 {{ if .Contract.Actions }}| 动作 | 中文 | 源状态 | 目标状态 | 权限码 | 数据范围 | 前置条件 | 幂等/事务 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -108,10 +134,34 @@ const draftTemplate = `# {{ .Contract.Title }} — 设计草图
 ## 10. 第一次审核清单
 
 审核命令：` + "`lambo blueprint review {{ .Name }}`" + `。按 plan.md 12.4 检查需求覆盖、领域一致性、状态流转、前后端闭合、开发评估与演进风险；阻断项关闭后才能冻结。
+
+## 11. 已发布版本、迁移与回退
+
+{{ if .Released }}已发布 v{{ .Released.Version }}，摘要 {{ .Released.ContractHash }}。
+{{ range .Diff.Breaking }}- 不兼容 · {{ . }}
+{{ end }}{{ range .Diff.Notes }}- {{ . }}
+{{ end }}{{ else }}尚未登记发布基线。已有上线模块应先用对应版本的验收结果登记。
+{{ end }}
+{{ with .Contract.Evolution }}| 核对项 | 计划 |
+| --- | --- |
+| 发布来源 | {{ .From | cell }} |
+| 历史数据 | {{ .Data | cell }} |
+| 调用方 | {{ .Callers | cell }} |
+| 角色 | {{ .Roles | cell }} |
+| 升级与失败恢复 | {{ .Upgrade | cell }} |
+| 回退和数据保留 | {{ .Rollback | cell }} |
+{{ else }}如有不兼容变更，需在 evolution 补齐上表，并用旧数据回读、角色允许和拒绝、升降级结果验收。
+{{ end }}
 `
 
-func renderDraft(c *contract.Contract, schema contract.Schema) (string, error) {
-	t, err := template.New("draft").Funcs(template.FuncMap{"hash": func() string { return c.Hash() }}).Parse(draftTemplate)
+func renderDraft(c *contract.Contract, schema contract.Schema, released *releaseRecord, diff contract.Diff) (string, error) {
+	cell := strings.NewReplacer("\\", "\\\\", "|", "\\|", "\r", "", "\n", " ")
+	t, err := template.New("draft").Funcs(template.FuncMap{
+		"cell":        cell.Replace,
+		"join":        strings.Join,
+		"subjectKind": subjectKind,
+		"flowKind":    flowKind,
+	}).Parse(draftTemplate)
 	if err != nil {
 		return "", err
 	}
@@ -122,7 +172,9 @@ func renderDraft(c *contract.Contract, schema contract.Schema) (string, error) {
 		Schema   contract.Schema
 		Gaps     []contract.Gap
 		Hash     string
-	}{Name: c.Name, Contract: c, Schema: schema, Gaps: c.Gaps(), Hash: c.Hash()})
+		Released *releaseRecord
+		Diff     contract.Diff
+	}{Name: c.Name, Contract: c, Schema: schema, Gaps: c.Gaps(), Hash: c.Hash(), Released: released, Diff: diff})
 	return buf.String(), err
 }
 
@@ -137,6 +189,7 @@ const codemapTemplate = `# {{ .Contract.Title }} — Codemap
 - Schema 草稿：` + "`docs/blueprints/{{ .Name }}/schema.json`" + `
 - 审核记录：` + "`docs/blueprints/{{ .Name }}/review.json`" + `
 - 冻结快照：` + "`docs/blueprints/{{ .Name }}/frozen.json`" + `
+- 发布记录（登记后生成）：` + "`docs/blueprints/{{ .Name }}/released.json`" + `
 
 ## 设计视图
 
@@ -184,12 +237,19 @@ func runDraft(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	schema := c.Derive()
-	draft, err := renderDraft(c, schema)
+	released, diff, err := releaseDiff(l, c)
+	if err != nil {
+		return err
+	}
+	draft, err := renderDraft(c, schema, released, diff)
 	if err != nil {
 		return err
 	}
 	codemap, err := renderCodemap(c)
 	if err != nil {
+		return err
+	}
+	if err := writePreview(l, c, schema, released, diff); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(l.Dir, 0755); err != nil {
@@ -205,8 +265,9 @@ func runDraft(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	// 契约变更后旧审核与冻结结论失效，避免沿用过期基线。
-	_ = os.Remove(l.Review)
-	_ = os.Remove(l.Frozen)
+	if err := invalidateCandidate(l.Review, l.Frozen); err != nil {
+		return err
+	}
 	fmt.Fprintf(cmd.OutOrStdout(), "草图已生成：%s\n", l.Draft)
 	fmt.Fprintf(cmd.OutOrStdout(), "Schema 草稿：%s\n", l.Schema)
 	fmt.Fprintf(cmd.OutOrStdout(), "Codemap 设计态：%s\n", l.Codemap)
@@ -217,7 +278,7 @@ func runDraft(cmd *cobra.Command, args []string) error {
 	fmt.Fprintf(cmd.OutOrStdout(), "  lambo blueprint review %s     # 第一次审核\n", c.Name)
 	fmt.Fprintf(cmd.OutOrStdout(), "  lambo blueprint freeze %s     # 决定要生成后冻结\n", c.Name)
 	fmt.Fprintf(cmd.OutOrStdout(), "  lambo blueprint generate %s --dry-run   # 预览产物\n", c.Name)
-	return nil
+	return showPreview(cmd, l.Preview)
 }
 
 func runReview(cmd *cobra.Command, args []string) error {
@@ -229,12 +290,18 @@ func runReview(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	audit := c.Review()
+	released, diff, err := releaseDiff(l, c)
+	if err != nil {
+		return err
+	}
+	audit := reviewRelease(c, released, diff)
 	if err := writeJSON(l.Review, audit); err != nil {
 		return err
 	}
 	// 审核结论变化后冻结基线失效，必须重新冻结。
-	_ = os.Remove(l.Frozen)
+	if err := invalidateCandidate(l.Frozen); err != nil {
+		return err
+	}
 	fmt.Fprintf(cmd.OutOrStdout(), "第一次审核：%s\n", audit.Summary)
 	for _, dimension := range []struct {
 		name  string
@@ -301,6 +368,13 @@ func runFreeze(cmd *cobra.Command, args []string) error {
 	if stored.ContractHash != c.Hash() || stored.ContractVersion != c.Version {
 		return fmt.Errorf("契约已变更，请重新执行 draft 与 review 后再冻结")
 	}
+	released, diff, err := releaseDiff(l, c)
+	if err != nil {
+		return err
+	}
+	if !reviewRelease(c, released, diff).Passed {
+		return fmt.Errorf("当前契约或发布基线未通过审核，请重新执行 review")
+	}
 	raw, err := os.ReadFile(l.Contract)
 	if err != nil {
 		return fmt.Errorf("读取契约原文：%w", err)
@@ -332,6 +406,15 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "契约版本：%s，摘要：%s\n", c.Version, c.Hash())
+	released, releaseChanges, err := releaseDiff(l, c)
+	if err != nil {
+		return err
+	}
+	if released != nil {
+		writeReleaseDiff(cmd.OutOrStdout(), released, releaseChanges)
+	} else {
+		fmt.Fprintln(cmd.OutOrStdout(), "已发布基线：未登记")
+	}
 	if state == StateFrozen {
 		var frozen Frozen
 		if err := readJSON(l.Frozen, &frozen); err == nil {
@@ -369,6 +452,15 @@ func driftSummary(diff contract.Diff) string {
 		parts = append(parts, fmt.Sprintf("名称变化 %d", len(diff.RenamedLabels)))
 	}
 	return strings.Join(parts, "，")
+}
+
+func invalidateCandidate(paths ...string) error {
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("清除旧候选记录 %s：%w", path, err)
+		}
+	}
+	return nil
 }
 
 func mustJSON(value interface{}) []byte {

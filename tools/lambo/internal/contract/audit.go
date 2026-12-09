@@ -95,6 +95,9 @@ func (c *Contract) Review() Audit {
 		}
 		audit.Coverage.Requirement = append(audit.Coverage.Requirement, "事务 "+tx.Name+" 的提交条件："+tx.Invariant)
 	}
+	for _, issue := range c.designIssues() {
+		add(issue.Code, issue.Blocking, "%s", issue.Message)
+	}
 
 	// 2. 领域与数据一致性：只读、敏感、动作专属字段不进入通用可编辑提交体。
 	enums := c.EnumMap()
@@ -165,7 +168,7 @@ func (c *Contract) Review() Audit {
 
 	// 6. 生成与演进风险：已有数据兼容、覆盖冲突、未决项。
 	audit.Coverage.EvolutionRisk = append(audit.Coverage.EvolutionRisk,
-		"冻结后契约变更须重新审核；已使用存储值不得改号或删除",
+		"冻结后契约变更须重新审核；已发布存储值改号或删除需要迁移和回退验收",
 		"生成产物与手写代码冲突时整批拒绝，不自动覆盖")
 	if c.Version == "0" || c.Version == "draft" {
 		add("EVOLUTION_VERSION", false, "契约版本 %q 建议改为语义化版本号", c.Version)

@@ -31,15 +31,16 @@ type Spec struct {
 }
 
 type Field struct {
-	Name      string      `json:"name"`
-	Label     string      `json:"label"`
-	Type      string      `json:"type"`
-	Required  bool        `json:"required"`
-	Search    bool        `json:"search"`
-	ReadOnly  bool        `json:"readOnly"`
-	MaxLength int         `json:"maxLength"`
-	Default   interface{} `json:"default"`
-	Options   []Option    `json:"options"`
+	Description string      `json:"description,omitempty"`
+	Name        string      `json:"name"`
+	Label       string      `json:"label"`
+	Type        string      `json:"type"`
+	Required    bool        `json:"required"`
+	Search      bool        `json:"search"`
+	ReadOnly    bool        `json:"readOnly"`
+	MaxLength   int         `json:"maxLength"`
+	Default     interface{} `json:"default"`
+	Options     []Option    `json:"options"`
 }
 
 type Option struct {
@@ -255,7 +256,14 @@ func (s Spec) SearchFields() []Field {
 	}
 	return fields
 }
-func (f Field) Comment() string    { return strings.Join(strings.Fields(f.Label), " ") }
+func (f Field) Comment() string {
+	label := strings.Join(strings.Fields(f.Label), " ")
+	if description := strings.Join(strings.Fields(f.Description), " "); description != "" && label != description {
+		return label + "：" + description
+	}
+	return label
+}
+
 func (f Field) GoName() string     { return strutil.UpperFirst(f.Name) }
 func (f Field) ColumnName() string { return strutil.SnakeCase(f.GoName()) }
 func (f Field) HasDefault() bool   { return f.Default != nil }

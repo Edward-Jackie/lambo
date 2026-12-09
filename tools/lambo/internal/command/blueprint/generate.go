@@ -40,7 +40,16 @@ type generatedOutput struct {
 }
 
 func runGenerate(cmd *cobra.Command, args []string) error {
-	if generateDryRun && generateCheck {
+	if generateDryRun || generateCheck {
+		return generate(cmd, args, generateDryRun, generateCheck)
+	}
+	return lockCommand(func(cmd *cobra.Command, args []string) error {
+		return generate(cmd, args, false, false)
+	})(cmd, args)
+}
+
+func generate(cmd *cobra.Command, args []string, dryRun, check bool) error {
+	if dryRun && check {
 		return fmt.Errorf("--dry-run 和 --check 不能同时使用")
 	}
 	l, err := layout(args[0])
@@ -66,12 +75,23 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 	if len(diff.Breaking) > 0 {
 		return fmt.Errorf("冻结后契约出现破坏性变更，拒绝生成：%s", strings.Join(diff.Breaking, "；"))
 	}
+	if frozen.Name != c.Name || old.Name != c.Name || frozen.Version != old.Version ||
+		frozen.ContractHash != old.Hash() || !frozen.AuditPassed {
+		return fmt.Errorf("冻结快照的模块、版本、审核结论或摘要无效，请重新冻结")
+	}
 	if c.Hash() != frozen.ContractHash {
 		return fmt.Errorf("契约摘要与冻结快照不一致，请重新执行 draft → review → freeze")
 	}
 	// 审核结论必须仍然有效，避免契约修订后沿用旧的通过记录。
-	audit := c.Review()
+	released, changes, err := releaseDiff(l, c)
+	if err != nil {
+		return err
+	}
+	audit := reviewRelease(c, released, changes)
 	if !audit.Passed {
+		if released != nil {
+			writeReleaseDiff(cmd.OutOrStdout(), released, changes)
+		}
 		return fmt.Errorf("当前契约未通过第一次审核，请重新执行 review")
 	}
 
@@ -107,7 +127,7 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 		}
 	}
 	out := cmd.OutOrStdout()
-	if !generateCheck && !generateDryRun && kind != "" {
+	if !check && !dryRun && kind != "" {
 		// 先检查菜单、组件与 CRUD 目标，常规冲突应在写入蓝图产物前返回。
 		if err := create.GenerateFromSpec(l.Root, kind, spec, true, false, io.Discard); err != nil {
 			return err
@@ -115,6 +135,9 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Fprintf(out, "冻结基线：%s v%s（摘要 %s）\n", c.Name, c.Version, c.Hash())
 	fmt.Fprintf(out, "漂移检查：%s\n", driftSummary(diff))
+	if released != nil {
+		writeReleaseDiff(out, released, changes)
+	}
 	fmt.Fprintf(out, "\n契约专属产物：\n")
 	for _, item := range outputs {
 		fmt.Fprintf(out, "  %s\n", item.Path)
@@ -126,7 +149,7 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(out, "\nCRUD 起始代码（复用现有生成器）：\n")
 	}
 
-	if generateDryRun {
+	if dryRun {
 		for _, item := range outputs {
 			fmt.Fprintf(out, "\n--- %s ---\n%s\n", item.Path, item.Data)
 		}
@@ -138,7 +161,7 @@ func runGenerate(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(out, "\n[dry-run] 未写入任何文件。确认要生成后去掉 --dry-run。")
 		return nil
 	}
-	if generateCheck {
+	if check {
 		if c.Page != nil {
 			if err := create.GenerateFromSpec(l.Root, "page", spec, false, true, out); err != nil {
 				return err
@@ -430,6 +453,9 @@ func contractSpec(c *contract.Contract) (create.Spec, error) {
 			Name: f.Name, Label: f.Label, Type: f.EffectiveType(enums),
 			Required: f.Required, Search: f.Search, ReadOnly: f.ReadOnly, MaxLength: f.MaxLength,
 			Default: f.Default,
+		}
+		if c.Design != nil {
+			field.Description = f.Description
 		}
 		if f.Type == "enum" {
 			e := enums[f.Enum]

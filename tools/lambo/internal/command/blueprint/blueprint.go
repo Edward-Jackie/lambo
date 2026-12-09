@@ -28,14 +28,14 @@ const (
 	StateFrozen  State = "frozen"
 )
 
-const toolVersion = "lambo-blueprint/1"
+const toolVersion = "lambo-blueprint/2"
 
 var rootPath string
 
 // CmdBlueprint 是 lambo blueprint 命令组。
 var CmdBlueprint = &cobra.Command{
 	Use:     "blueprint",
-	Short:   "Domain 契约草图、第一次审核、冻结与生成",
+	Short:   "Domain 契约草图、审核、冻结、生成与发布基线",
 	Example: "lambo blueprint draft category\nlambo blueprint review category\nlambo blueprint freeze category\nlambo blueprint generate category",
 	Args:    cobra.NoArgs,
 	RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -43,10 +43,15 @@ var CmdBlueprint = &cobra.Command{
 
 func init() {
 	CmdBlueprint.PersistentFlags().StringVar(&rootPath, "root", "", "Lambo 项目根目录；默认向上查找")
+	draft := &cobra.Command{Use: "draft <名称>", Short: "生成设计草图、Schema 与本地预览", Args: cobra.ExactArgs(1), RunE: lockCommand(runDraft)}
+	preview := &cobra.Command{Use: "preview <名称>", Short: "刷新本地设计预览", Args: cobra.ExactArgs(1), RunE: runPreview}
+	for _, command := range []*cobra.Command{draft, preview} {
+		command.Flags().Bool("open", false, "用系统浏览器打开本地预览")
+	}
 	CmdBlueprint.AddCommand(
-		&cobra.Command{Use: "draft <名称>", Short: "生成设计草图与 Schema 草稿（不写业务代码）", Args: cobra.ExactArgs(1), RunE: runDraft},
-		&cobra.Command{Use: "review <名称>", Short: "执行第一次审核，输出阻断项与能力缺口", Args: cobra.ExactArgs(1), RunE: runReview},
-		&cobra.Command{Use: "freeze <名称>", Short: "冻结审核通过的契约，建立可追溯基线", Args: cobra.ExactArgs(1), RunE: runFreeze},
+		draft, preview,
+		&cobra.Command{Use: "review <名称>", Short: "执行第一次审核，输出阻断项与能力缺口", Args: cobra.ExactArgs(1), RunE: lockCommand(runReview)},
+		&cobra.Command{Use: "freeze <名称>", Short: "冻结审核通过的候选契约", Args: cobra.ExactArgs(1), RunE: lockCommand(runFreeze)},
 		&cobra.Command{Use: "status <名称>", Short: "查看蓝图状态与契约漂移", Args: cobra.ExactArgs(1), RunE: runStatus},
 		&cobra.Command{Use: "generate <名称>", Short: "校验冻结基线并生成前后端起始代码", Args: cobra.ExactArgs(1), RunE: runGenerate},
 	)
@@ -59,10 +64,12 @@ type Layout struct {
 	Contract   string
 	Dir        string
 	Draft      string
+	Preview    string
 	Schema     string
 	Review     string
 	Codemap    string
 	Frozen     string
+	Released   string
 	Generation string
 }
 
@@ -80,10 +87,12 @@ func layout(name string) (Layout, error) {
 		Contract:   filepath.Join(root, "docs", "contracts", name+".json"),
 		Dir:        dir,
 		Draft:      filepath.Join(dir, "draft.md"),
+		Preview:    filepath.Join(root, "tools", "lambo", ".artifacts", name, "draft.html"),
 		Schema:     filepath.Join(dir, "schema.json"),
 		Review:     filepath.Join(dir, "review.json"),
 		Codemap:    filepath.Join(dir, "codemap.md"),
 		Frozen:     filepath.Join(dir, "frozen.json"),
+		Released:   filepath.Join(dir, "released.json"),
 		Generation: filepath.Join(dir, "generation.json"),
 	}, nil
 }
@@ -186,7 +195,36 @@ func stateOf(l Layout) State {
 
 // loadContract 读取并校验契约真源。
 func loadContract(l Layout) (*contract.Contract, error) {
-	return contract.Load(l.Contract)
+	c, err := contract.Load(l.Contract)
+	if err != nil {
+		return nil, err
+	}
+	if c.Name != l.Name {
+		return nil, fmt.Errorf("契约名称 %q 与模块 %q 不一致", c.Name, l.Name)
+	}
+	return c, nil
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// lockCommand 串行化同一模块的草稿、候选与发布写入，避免并行命令覆盖彼此的基线。
+func lockCommand(run func(*cobra.Command, []string) error) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		l, err := layout(args[0])
+		if err != nil {
+			return err
+		}
+		if _, err := os.Stat(l.Contract); err != nil {
+			return fmt.Errorf("读取契约：%w", err)
+		}
+		if err := os.MkdirAll(l.Dir, 0755); err != nil {
+			return err
+		}
+		lock := filepath.Join(l.Dir, ".blueprint-lock")
+		if err := os.Mkdir(lock, 0700); err != nil {
+			return fmt.Errorf("无法取得蓝图锁 %s，请确认没有其他写命令正在运行：%w", lock, err)
+		}
+		defer os.Remove(lock)
+		return run(cmd, args)
+	}
+}
