@@ -2,7 +2,7 @@
 
 本目录统一维护 Go 后端与 Vben Element Plus 前端的镜像和 Compose 配置。默认只发布一个 HTTP 入口，后端通过容器网络访问；不启动公共 Mock，也不安装开发 CLI。
 
-主服务已有 PostgreSQL、真实账号登录、分类权限和分类 CRUD；运行前必须提供私有数据库与初始化配置。完整权限后台、字典后台及生产迁移仍待实现，本机页面联调不等于容器部署验证。
+主服务已接入 PostgreSQL、账号登录、角色和菜单授权、系统工具及分类管理。运行前必须提供私有数据库与初始化配置。容器部署需单独验证数据库版本、登录、菜单和实际业务接口。
 
 ## 构建与运行
 
@@ -117,7 +117,13 @@ log:
 
 迁移文件位于 `backend/migrations/`，命名 `<版本号>_<名称>.up.sql` / `.down.sql`。`migrate` 子命令按版本号升序执行 `.up.sql`，用 `schema_migrations(version, applied_at)` 记录已应用版本，已应用的版本自动跳过（幂等）；数据库中出现目录里没有的版本，或跳过中间版本，都会报错并停止。实现未引入第三方迁移库。
 
-新建的空库也可以不经过迁移器，直接用 psql 执行 [docs/sql/postgresql/init.sql](../docs/sql/postgresql/init.sql)。它由同一批版本迁移的建表语句按模块拼接而成，在一个事务内建好全部表与索引、登记版本 1–6，并写入角色、基础菜单骨架和字典数据。执行后仍需运行 `lambo db init` 创建初始账号并补齐按钮、授权和模块页面。需要按模块分步执行时，按 `platform.sql`、`system.sql`、`business.sql` 的顺序，各自加上 `-1` 参数放入单个事务执行。
+新建的空库也可以不经过迁移器，直接用 psql 执行 [docs/sql/postgresql/init.sql](../docs/sql/postgresql/init.sql)。它由同一批版本迁移的建表语句按模块拼接而成，在一个事务内建好全部表与索引、登记版本 1–7，并写入角色、基础菜单骨架和字典数据。执行后仍需运行 `lambo db init` 创建初始账号并补齐按钮、授权和模块页面。需要按模块分步执行时，按 `platform.sql`、`system.sql`、`business.sql` 的顺序，各自加上 `-1` 参数放入单个事务执行。
+
+### 升级用户和角色编辑版本
+
+版本 7 为 `lambo_accounts` 和 `system_role` 增加 `version`，已有记录从 1 开始。升级前备份数据库，版本低于 6 时先[核对历史重名](#升级前核对姓名)。暂停旧版本写入，使用新版本在仓库根目录执行 `lambo db init`，或在 Compose 目录执行 `docker compose run --rm backend init-db`。确认 `schema_migrations` 已登记 7，两表都有版本列后再切换前后端，刷新旧页面。
+
+自定义初始登录账号与用户管理遵循[同一格式](../docs/guide.md#初始账号与密码)。已初始化的库保持 `bootstrap.enabled: false`。上线后用两个窗口分别验证角色状态和用户资料，旧表单提交应收到 [409 编辑冲突](../docs/iam.md#编辑冲突)，重新读取后可保存。
 
 ### 升级前核对姓名
 

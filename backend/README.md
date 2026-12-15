@@ -30,7 +30,8 @@
 | --- | --- |
 | `POST /api/auth/login` | 真实账号登录，返回 accessToken |
 | `POST /api/auth/logout` | 幂等撤销当前令牌 |
-| `GET /api/user/info` | 当前账号信息 |
+| `GET /api/user/info` | 当前账号信息，含个人资料的编辑版本 `version` |
+| `PUT /api/user/profile` | 保存个人资料，必须回传 `version`，与用户管理共用账号版本 |
 | `GET /api/auth/codes` | 当前账号权限码 |
 | `GET /api/menu/all` | 当前账号动态菜单 |
 | `/api/categories`、`/api/categories/:id` | 分页、详情、新增、编辑和删除，需 Bearer 令牌及相应权限 |
@@ -46,11 +47,15 @@
 
 | 接口 | 管理内容 |
 | --- | --- |
-| `/api/system/users`、`/:id` | 分页查询、新增、详情、编辑、删除，角色通过 `roleIds` 分配，可筛选登录账号、姓名、启停和角色 |
+| `/api/system/users`、`/:id` | 分页查询、新增、详情、编辑、删除。通过 `roleIds`、`deptId`、`postIds` 分配角色、部门和岗位，可筛选登录账号、姓名、启停、角色、部门和岗位 |
+| `GET /api/system/users/org-options` | `usage` 为 `query`、`create` 或 `update`，按该用户管理动作的权限和范围返回归属选项 |
 | `POST /api/system/users/:id/password` | 重置密码，单独检查 `system:user:password`，撤销该账号会话 |
 | `/api/system/roles`、`/:id` | 角色增删改查、启停；通过 `menuIds` 配置执行权限，使用可选的 `delegableMenuIds` 配置委派权限，自动补齐上级菜单 |
 | `/api/system/menus`、`/:id` | 菜单增删改查、类型与启停筛选；目录、页面、按钮关系校验 |
 | `GET /api/system/options` | 管理表单使用的角色、完整菜单树输入、接口权限与组件目录、当前授权范围 |
+| `GET /api/system/dict/options` | 按字典查询权限或参数、审计页面的限定类型授权，详见 [IAM 接口与权限码](../docs/iam.md#接口与权限码) |
+
+用户和角色编辑回传读取详情时的 `version`。收到 HTTP 409 且 `data.field` 为 `version` 时，保留输入并提示重新核对数据。角色启停单独调用 `PATCH /api/system/roles/:id/status`，只提交 `enabled`。详见[编辑冲突](../docs/iam.md#编辑冲突)。
 
 新建用户需提供初始密码，普通编辑不能修改密码。新建、重置和个人改密都只要求至少 8 个字符。个人改密仍须校验旧密码。新建/编辑用户须提供 `roleIds` 数组，允许空数组；角色须提供 `menuIds` 数组，允许空授权。没有可访问页面的用户进入“暂无访问权限”页面。
 
