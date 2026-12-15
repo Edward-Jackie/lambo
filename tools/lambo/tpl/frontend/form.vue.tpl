@@ -1,13 +1,20 @@
+{{- $attachments := false -}}
+{{- $editor := false -}}
+{{- range .Fields -}}
+  {{- if or (eq .Widget "file") (eq .Widget "image") }}{{ $attachments = true }}{{ end -}}
+  {{- if eq .Widget "editor" }}{{ $editor = true }}{{ end -}}
+{{- end -}}
 <script lang="ts" setup>
 import type { {{.StructName}}Api } from '#/api/business/{{.Name}}';
 
-import { computed, ref } from 'vue';
+import { computed, {{if .UsesAttachment}}provide, {{end}}ref } from 'vue';
 
 import { useVbenModal } from '@vben/common-ui';
 
 import { ElAlert, ElDescriptions, ElDescriptionsItem, ElMessage } from 'element-plus';
 
-import { useVbenForm } from '#/adapter/form';
+{{if or $attachments $editor}}import { {{if $attachments}}BusinessAttachment, {{end}}{{if $editor}}BusinessEditor, {{end}}{{if .UsesAttachment}}pendingUploadsKey, {{end}}} from '#/adapter/component/business-fields';
+{{end}}import { useVbenForm } from '#/adapter/form';
 import { create{{.StructName}}, get{{.StructName}}, update{{.StructName}} } from '#/api/business/{{.Name}}';
 
 import { fields, fieldText, getFormSchema, title } from './data';
@@ -26,6 +33,15 @@ const recordID = ref<{{.StructName}}Api.ID>();
 const modalTitle = computed(() => `${mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '详情'} · ${title}`);
 let requestSequence = 0;
 let saving = false;
+{{if .UsesAttachment}}
+const pendingUploads = ref(0);
+provide(pendingUploadsKey, pendingUploads);
+function uploadsReady() {
+  if (!pendingUploads.value) return true;
+  ElMessage.warning('文件正在上传，请稍候');
+  return false;
+}
+{{end}}
 
 const [Form, formApi] = useVbenForm<{{.StructName}}Api.Payload>({
   schema: getFormSchema(),
@@ -34,7 +50,10 @@ const [Form, formApi] = useVbenForm<{{.StructName}}Api.Payload>({
 });
 
 const [Modal, modalApi] = useVbenModal<ModalData>({
-  onOpenChange: async (open) => {
+{{if $editor}}  // 富文本内部含预览弹窗，关闭后重建主表单，避免下一次打开仍指向子弹窗。
+  destroyOnClose: true,
+{{end}}{{if .UsesAttachment}}  onBeforeClose: uploadsReady,
+{{end}}  onOpenChange: async (open) => {
     const sequence = ++requestSequence;
     if (!open) return;
     const data = modalApi.getData();
@@ -66,7 +85,7 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
     }
   },
   onConfirm: async () => {
-    if (loadError.value || mode.value === 'detail' || saving) return;
+    if (loadError.value || mode.value === 'detail' || saving{{if .UsesAttachment}} || !uploadsReady(){{end}}) return;
     saving = true;
     modalApi.lock();
     try {
@@ -100,7 +119,18 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
     <ElAlert v-if="loadError" title="加载失败，请关闭后重试" type="error" :closable="false" />
     <ElDescriptions v-else-if="mode === 'detail'" :column="1" border>
       <ElDescriptionsItem v-for="field in fields" :key="field.name" :label="field.label">
-        {{`{{ fieldText(field.name, record?.[field.name]) }}`}}
+{{if $attachments}}        <BusinessAttachment
+          v-if="field.widget === 'file' || field.widget === 'image'"
+          :model-value="String(record?.[field.name] ?? '')"
+          :image="field.widget === 'image'"
+          readonly
+        />
+{{end}}{{if $editor}}        <BusinessEditor
+          v-{{if $attachments}}else-{{end}}if="field.widget === 'editor' && record?.[field.name]"
+          :model-value="String(record?.[field.name] ?? '')"
+          readonly
+        />
+{{end}}        <span{{if or $attachments $editor}} v-else{{end}} class="whitespace-pre-wrap break-words">{{`{{ fieldText(field.name, record?.[field.name]) }}`}}</span>
       </ElDescriptionsItem>
     </ElDescriptions>
     <Form v-else />

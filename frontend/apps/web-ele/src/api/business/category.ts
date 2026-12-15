@@ -57,3 +57,22 @@ export function updateCategory(id: CategoryApi.ID, data: CategoryApi.Payload) {
 export function deleteCategory(id: CategoryApi.ID) {
   return requestClient.delete(`${baseURL}/${encodeURIComponent(String(id))}`);
 }
+
+export function batchDeleteCategory(ids: CategoryApi.ID[]) {
+  return requestClient.post<{ count: number }>(baseURL + '/batch-delete', { ids });
+}
+
+export function importCategory(file: File) {
+  return requestClient.upload<{ count: number }>(baseURL + '/import', { file }, { timeout: 60_000 });
+}
+
+export function downloadCategoryTemplate() {
+  return requestClient.download<Blob>(baseURL + '/import-template');
+}
+
+export function exportCategory(filters: Omit<CategoryApi.Query, 'page' | 'pageSize'>, ids: CategoryApi.ID[] = []) {
+  const selected = new URLSearchParams();
+  for (const id of ids) selected.append('selectedId', String(id));
+  const suffix = ids.length ? '?' + selected.toString() : '';
+  return requestClient.download<Blob>(baseURL + '/export' + suffix, { params: filters, timeout: 60_000 });
+}

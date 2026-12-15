@@ -17,8 +17,10 @@ export namespace {{.StructName}}Api {
   export interface Query {
     page: number;
     pageSize: number;
-{{range .SearchFields}}    {{.Name}}?: {{.Type}};
-{{end}}  }
+{{range .SearchFields}}{{if eq .Operator "between"}}    {{.Name}}Start?: string;
+    {{.Name}}End?: string;
+{{else}}    {{.Name}}?: {{.Type}};
+{{end}}{{end}}  }
 
   export interface PageResult {
     items: Row[];
@@ -46,4 +48,23 @@ export function update{{.StructName}}(id: {{.StructName}}Api.ID, data: {{.Struct
 
 export function delete{{.StructName}}(id: {{.StructName}}Api.ID) {
   return requestClient.delete(`${baseURL}/${encodeURIComponent(String(id))}`);
+}
+
+export function batchDelete{{.StructName}}(ids: {{.StructName}}Api.ID[]) {
+  return requestClient.post<{ count: number }>(baseURL + '/batch-delete', { ids });
+}
+
+export function import{{.StructName}}(file: File) {
+  return requestClient.upload<{ count: number }>(baseURL + '/import', { file }, { timeout: 60_000 });
+}
+
+export function download{{.StructName}}Template() {
+  return requestClient.download<Blob>(baseURL + '/import-template');
+}
+
+export function export{{.StructName}}(filters: Omit<{{.StructName}}Api.Query, 'page' | 'pageSize'>, ids: {{.StructName}}Api.ID[] = []) {
+  const selected = new URLSearchParams();
+  for (const id of ids) selected.append('selectedId', String(id));
+  const suffix = ids.length ? '?' + selected.toString() : '';
+  return requestClient.download<Blob>(baseURL + '/export' + suffix, { params: filters, timeout: 60_000 });
 }

@@ -27,6 +27,7 @@ const modalTitle = computed(() => `${mode.value === 'create' ? '新增' : mode.v
 let requestSequence = 0;
 let saving = false;
 
+
 const [Form, formApi] = useVbenForm<CategoryApi.Payload>({
   schema: getFormSchema(),
   showDefaultActions: false,
@@ -106,7 +107,7 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
     <ElAlert v-if="loadError" title="加载失败，请关闭后重试" type="error" :closable="false" />
     <ElDescriptions v-else-if="mode === 'detail'" :column="1" border>
       <ElDescriptionsItem v-for="field in fields" :key="field.name" :label="field.label">
-        {{ fieldText(field.name, record?.[field.name]) }}
+        <span class="whitespace-pre-wrap break-words">{{ fieldText(field.name, record?.[field.name]) }}</span>
       </ElDescriptionsItem>
     </ElDescriptions>
     <Form v-else />
