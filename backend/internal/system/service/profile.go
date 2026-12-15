@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
-	"golang.org/x/crypto/bcrypt"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/password"
 )
 
 func (s *AuthService) Profile(ctx context.Context, id uint64) (model.AccountProfile, error) {
@@ -49,15 +49,12 @@ func (s *AuthService) SaveProfile(ctx context.Context, id uint64, name string, p
 }
 
 func (s *AuthService) ChangeOwnPassword(ctx context.Context, a *model.Account, old, next string) error {
-	if len(next) < 12 || len(next) > 72 || old == next || strings.TrimSpace(next) == "" {
-		return fmt.Errorf("%w：新密码需为 12 至 72 字节，并与旧密码不同", model.ErrIAMInvalid)
-	}
-	if len(old) > 72 || bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(old)) != nil {
+	if !password.Matches(a.PasswordHash, old) {
 		return fmt.Errorf("%w：旧密码不正确", model.ErrIAMInvalid)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(next), bcrypt.DefaultCost)
+	hash, err := hashAccountPassword(next)
 	if err != nil {
 		return err
 	}
-	return s.repository.ChangeOwnPassword(ctx, a.ID, a.PasswordHash, string(hash))
+	return s.repository.ChangeOwnPassword(ctx, a.ID, a.PasswordHash, hash)
 }

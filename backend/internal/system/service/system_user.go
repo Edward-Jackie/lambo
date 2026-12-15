@@ -4,7 +4,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/repository"
@@ -94,13 +93,6 @@ func (s *systemUserService) DeleteSystemUser(ctx context.Context, id uint64) err
 	return s.systemUserRepository.DeleteSystemUser(ctx, id)
 }
 
-func hashAccountPassword(password string) (string, error) {
-	if len(password) < 12 || len(password) > 72 {
-		return "", fmt.Errorf("%w: 密码必须为 12—72 字节", model.ErrIAMInvalid)
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	return string(hash), err
-}
 func (s *systemUserService) ResetSystemUserPassword(ctx context.Context, id uint64, password string) error {
 	if err := model.ValidateSystemUserID(id); err != nil {
 		return err

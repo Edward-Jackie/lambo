@@ -42,7 +42,8 @@ func (h *AuthHandler) Login(ctx *gin.Context) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, 4096)
+	// 与新建用户共用请求上限，避免已保存的长密码无法登录。
+	ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, systemUserMaxBodyBytes)
 	if err := ctx.ShouldBindJSON(&payload); err != nil {
 		resp.HandleError(ctx, http.StatusBadRequest, 1, "请提供正确的用户名和密码", nil)
 		return

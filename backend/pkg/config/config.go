@@ -6,8 +6,11 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/password"
 	"github.com/spf13/viper"
 )
+
+const defaultBootstrapPassword = "12345678"
 
 // NewConfig 保留服务调用方原有入口，新命令用 Load 返回配置错误。
 func NewConfig() *viper.Viper {
@@ -62,6 +65,14 @@ func Load(path string) (*viper.Viper, error) {
 	for _, driver := range []string{Postgres, MySQL, SQLite} {
 		_ = conf.BindEnv("data."+driver+".dsn", "LAMBO_DB_DSN", "LAMBO_"+strings.ToUpper(driver)+"_DSN")
 	}
+	// 兼容只提供数据源的配置和旧模板里的空密码，保留显式设置的私有凭据。
+	for _, role := range []string{"admin", "reader"} {
+		conf.SetDefault("bootstrap."+role+"_username", role)
+		key := "bootstrap." + role + "_password"
+		if conf.GetString(key) == "" {
+			conf.Set(key, defaultBootstrapPassword)
+		}
+	}
 	if readErr != nil {
 		if _, err := ReadDataSource(conf); err != nil {
 			return nil, err
@@ -105,13 +116,8 @@ func Validate(conf *viper.Viper) error {
 	if !validLogEncodings[encoding] {
 		return fmt.Errorf("配置项 log.encoding 非法：%q，可选 console/json", encoding)
 	}
-	// 启用账号初始化时必须同时提供两个账号的用户名与密码。
 	if conf.GetBool("bootstrap.enabled") {
-		for _, key := range []string{"bootstrap.admin_username", "bootstrap.admin_password", "bootstrap.reader_username", "bootstrap.reader_password"} {
-			if strings.TrimSpace(conf.GetString(key)) == "" {
-				return fmt.Errorf("bootstrap.enabled 为 true 时，配置项 %s 必填", key)
-			}
-		}
+		return ValidateBootstrap(conf)
 	}
 	return nil
 }
@@ -124,8 +130,8 @@ func ValidateBootstrap(conf *viper.Viper) error {
 		if name == "" || len(name) > 64 {
 			return fmt.Errorf("配置项 %s 需为 1 至 64 字节", u)
 		}
-		if strings.TrimSpace(secret) == "" || len(secret) < 12 || len(secret) > 72 {
-			return fmt.Errorf("配置项 %s 需为 12 至 72 字节", p)
+		if err := password.Validate(secret); err != nil {
+			return fmt.Errorf("配置项 %s 无效：%w", p, err)
 		}
 	}
 	if strings.TrimSpace(conf.GetString("bootstrap.admin_username")) == strings.TrimSpace(conf.GetString("bootstrap.reader_username")) {

@@ -16,6 +16,7 @@ data:
   auto_migrate: false
 bootstrap:
   enabled: false
+  # 两个账号的初始密码留空时均使用 12345678。生产环境请分别配置私有密码。
   admin_username: admin
   admin_password: ""
   reader_username: reader

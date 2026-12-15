@@ -80,7 +80,7 @@ func (h *SystemUserHandler) ResetPassword(ctx *gin.Context) {
 	var payload struct {
 		Password string `json:"password"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, 4096))
+	decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, systemUserMaxBodyBytes))
 	decoder.DisallowUnknownFields()
 	if ctx.ContentType() != "application/json" {
 		h.handleSystemUserError(ctx, fmt.Errorf("%w: 请提供 JSON 密码", model.ErrIAMInvalid))

@@ -71,7 +71,7 @@ func (h *AuthHandler) saveProfile(ctx *gin.Context) {
 
 func (h *AuthHandler) changePassword(ctx *gin.Context) {
 	var p struct{ OldPassword, NewPassword string }
-	err := readObject(ctx, 4096, &p, "oldPassword", "newPassword")
+	err := readObject(ctx, systemUserMaxBodyBytes, &p, "oldPassword", "newPassword")
 	if err == nil {
 		err = h.auth.ChangeOwnPassword(ctx.Request.Context(), currentAccount(ctx), p.OldPassword, p.NewPassword)
 	}

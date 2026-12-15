@@ -13,8 +13,8 @@ import (
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/repository"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/password"
 	"github.com/spf13/viper"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -22,7 +22,7 @@ var ErrUnauthenticated = errors.New("账号密码错误或会话已过期")
 
 type AuthService struct {
 	repository *repository.AuthRepository
-	dummyHash  []byte
+	dummyHash  string
 }
 
 // bootstrapTimeout 覆盖首次启动的账号初始化与 IAM 种子。云数据库代理或弱网
@@ -59,8 +59,15 @@ func retryDBInit(name string, attemptLimit int, fn func(context.Context) error) 
 	return fmt.Errorf("%s 在 %d 次尝试后仍失败：%w", name, attemptLimit, lastErr)
 }
 
+func hashAccountPassword(value string) (string, error) {
+	if err := password.Validate(value); err != nil {
+		return "", fmt.Errorf("%w：%w", model.ErrIAMInvalid, err)
+	}
+	return password.Hash(value)
+}
+
 func NewAuthService(repo *repository.AuthRepository, conf *viper.Viper) (*AuthService, error) {
-	dummy, err := bcrypt.GenerateFromPassword([]byte("仅用于等时比较的无效账号"), bcrypt.DefaultCost)
+	dummy, err := password.Hash("仅用于等时比较的无效账号")
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +77,6 @@ func NewAuthService(repo *repository.AuthRepository, conf *viper.Viper) (*AuthSe
 		defer cancel()
 		for _, seed := range []struct{ key, role, name string }{{"admin", model.RoleAdmin, "管理员"}, {"reader", model.RoleReader, "只读用户"}} {
 			username := strings.TrimSpace(conf.GetString("bootstrap." + seed.key + "_username"))
-			password := conf.GetString("bootstrap." + seed.key + "_password")
 			if username == "" {
 				continue
 			}
@@ -81,14 +87,14 @@ func NewAuthService(repo *repository.AuthRepository, conf *viper.Viper) (*AuthSe
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, err
 			}
-			if len(username) > 64 || len(password) < 12 || len(password) > 72 {
-				return nil, fmt.Errorf("初始化账号 %s 需要有效用户名及 12—72 字节密码", seed.key)
+			if len(username) > 64 {
+				return nil, fmt.Errorf("初始化账号 %s 用户名不能超过 64 字节", seed.key)
 			}
-			hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+			hash, err := hashAccountPassword(conf.GetString("bootstrap." + seed.key + "_password"))
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("初始化账号 %s 失败：%w", seed.key, err)
 			}
-			account := &model.Account{Username: username, PasswordHash: string(hash), RealName: seed.name, Role: seed.role, Enabled: true}
+			account := &model.Account{Username: username, PasswordHash: hash, RealName: seed.name, Role: seed.role, Enabled: true}
 			if err := repo.CreateAccount(ctx, account); err != nil {
 				return nil, fmt.Errorf("初始化账号失败：%w", err)
 			}
@@ -105,8 +111,8 @@ func NewAuthService(repo *repository.AuthRepository, conf *viper.Viper) (*AuthSe
 	return svc, nil
 }
 
-func (s *AuthService) Login(ctx context.Context, username, password string) (string, error) {
-	if len(username) > 64 || len(password) > 72 || username == "" || password == "" {
+func (s *AuthService) Login(ctx context.Context, username, secret string) (string, error) {
+	if len(username) > 64 || username == "" || secret == "" {
 		return "", ErrUnauthenticated
 	}
 	account, err := s.repository.FindAccount(ctx, username)
@@ -114,10 +120,10 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (str
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return "", err
 		}
-		_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(password))
+		_ = password.Matches(s.dummyHash, secret)
 		return "", ErrUnauthenticated
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(account.PasswordHash), []byte(password)); err != nil || !account.Enabled {
+	if !password.Matches(account.PasswordHash, secret) || !account.Enabled {
 		return "", ErrUnauthenticated
 	}
 	value := make([]byte, 32)
