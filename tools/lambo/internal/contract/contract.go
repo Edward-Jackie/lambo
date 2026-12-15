@@ -60,6 +60,7 @@ type EnumDef struct {
 
 // EnumMember 的稳定标识为 Key，Value 是数据库存储值；停用成员只影响可选范围，不改写历史值。
 type EnumMember struct {
+	Parent      interface{} `json:"parent,omitempty"`
 	Key         string      `json:"key"`
 	Value       interface{} `json:"value"`
 	Label       string      `json:"label"`
@@ -71,6 +72,8 @@ type EnumMember struct {
 
 // FieldDef 在生成器字段基础上补充枚举引用、修改策略、敏感性与业务类型。
 type FieldDef struct {
+	Widget       string      `json:"widget,omitempty"`
+	QueryType    string      `json:"queryType,omitempty"`
 	Name         string      `json:"name"`
 	Label        string      `json:"label"`
 	Type         string      `json:"type"`
@@ -268,8 +271,8 @@ func (c *Contract) validateFields() error {
 		if !fieldPattern.MatchString(f.Name) || names[f.Name] || goNames[goName] {
 			return fmt.Errorf("字段名 %q 非法、重复或与系统字段冲突", f.Name)
 		}
-		if f.Search && (f.Name == "page" || f.Name == "pageSize") {
-			return fmt.Errorf("查询字段 %s 与分页参数冲突", f.Name)
+		if f.Search && (f.Name == "page" || f.Name == "pageSize" || f.Name == "selectedId") {
+			return fmt.Errorf("查询字段 %s 与分页或导出参数冲突", f.Name)
 		}
 		names[f.Name], goNames[goName] = true, true
 		if strings.TrimSpace(f.Label) == "" {
@@ -295,7 +298,22 @@ func (c *Contract) validateFields() error {
 		} else if f.Enum != "" {
 			return fmt.Errorf("字段 %s 只有 enum 类型才能引用枚举", f.Name)
 		}
+		if f.QueryType == "between" {
+			if names[f.Name+"Start"] || names[f.Name+"End"] {
+				return fmt.Errorf("字段 %s 的区间参数与已有字段冲突", f.Name)
+			}
+			goNames[goName+"Start"], goNames[goName+"End"] = true, true
+		}
+		var options []SchemaOption
+		if f.Type == "enum" {
+			for _, member := range enums[f.Enum].Members {
+				options = append(options, SchemaOption{Label: member.Label, Value: member.Value, Parent: member.Parent, Disabled: member.Disabled})
+			}
+		}
 		if err := c.validateFieldDefault(f, enums); err != nil {
+			return err
+		}
+		if err := ValidateControl(f.Name, f.EffectiveType(enums), f.Widget, f.QueryType, f.Search, f.MaxLength, f.Default, options); err != nil {
 			return err
 		}
 		if f.Sensitive && f.Search {
@@ -315,7 +333,7 @@ func (c *Contract) validateFieldDefault(f *FieldDef, enums map[string]*EnumDef) 
 	if f.Default == nil {
 		if f.Type == "enum" {
 			e := enums[f.Enum]
-			if f.Required && !f.ReadOnly {
+			if f.Required && !f.ReadOnly && f.Widget != "checkbox" {
 				return fmt.Errorf("枚举字段 %s 必填但缺少默认值，请显式声明初始状态", f.Name)
 			}
 			_ = e
@@ -324,7 +342,7 @@ func (c *Contract) validateFieldDefault(f *FieldDef, enums map[string]*EnumDef) 
 	}
 	if f.Type == "enum" {
 		e := enums[f.Enum]
-		if !e.HasValue(f.Default) {
+		if f.Widget != "checkbox" && !e.HasValue(f.Default) {
 			return fmt.Errorf("字段 %s 的默认值不在枚举 %s 的成员中", f.Name, f.Enum)
 		}
 		return nil

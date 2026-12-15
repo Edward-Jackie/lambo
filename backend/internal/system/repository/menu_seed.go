@@ -75,6 +75,8 @@ func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition,
 			spec.Permission + ":create": "新增",
 			spec.Permission + ":update": "编辑",
 			spec.Permission + ":delete": "删除",
+			spec.Permission + ":import": "导入",
+			spec.Permission + ":export": "导出",
 		}
 		for code, label := range registration.Permissions {
 			if code == pageCode {
@@ -138,6 +140,16 @@ func (r *Repository) ApplyMenuSeed(ctx context.Context, spec MenuSeedDefinition,
 				if textValue(m.Path) != path || textValue(m.RouteName) != spec.RouteName || textValue(m.Component) != component {
 					return iamConflict(fmt.Sprintf("菜单 %s 的现有入口与契约不一致，请核对菜单 ID %d 并显式迁移路由路径、名称和组件", pageCode, m.ID))
 				}
+			}
+		}
+		// 已安装的模块仅补一次新版按钮，保留用户删除页面、停用按钮和手工撤权的决定。
+		if registered && spec.Path == "" {
+			changed, err := r.seedExcelButtons(tx, "menu-xlsx-v1:"+hash, component, spec.Permission, registration.Permissions)
+			if err != nil {
+				return err
+			}
+			if changed {
+				status = "已补齐导入导出按钮，已有授权保留，请重新登录"
 			}
 		}
 		if applied {
@@ -255,4 +267,64 @@ func (r *Repository) createSeedMenus(tx *gorm.DB, page *model.SystemMenu, button
 		grants = append(grants, model.RoleMenu{RoleID: adminID, MenuID: button.ID})
 	}
 	return tx.Create(&grants).Error
+}
+
+// seedExcelButtons 与页面安装共用 IAM 锁和事务。首次安装由完整种子分配权限。
+func (r *Repository) seedExcelButtons(tx *gorm.DB, key, component, prefix string, permissions map[string]string) (bool, error) {
+	if permissions[prefix+":import"] == "" || permissions[prefix+":export"] == "" {
+		return false, nil
+	}
+	if marked, err := iamMarked(tx, key); err != nil || marked {
+		return false, err
+	}
+	menus, err := allMenus(tx)
+	if err != nil {
+		return false, err
+	}
+	var pageID uint64
+	existing := map[string]bool{}
+	for _, menu := range menus {
+		code := textValue(menu.Permission)
+		existing[code] = true
+		if menu.Kind == model.MenuPage && code == prefix+":query" && textValue(menu.Component) == component {
+			pageID = menu.ID
+		}
+	}
+	added := 0
+	var adminID uint64
+	if pageID != 0 {
+		// 只给仍持有该页面权限的管理员追加新按钮，不修改任何已有按钮的授权。
+		if err := tx.Model(&model.SystemRole{}).Where("code=? AND enabled AND id IN (?)", model.RoleAdmin,
+			tx.Model(&model.RoleMenu{}).Select("role_id").Where("menu_id=?", pageID)).Select("id").Scan(&adminID).Error; err != nil {
+			return false, err
+		}
+		for _, action := range []string{":import", ":export"} {
+			code := prefix + action
+			if existing[code] {
+				continue
+			}
+			if len(menus)+added >= maxIAMMenus {
+				return false, iamConflict("补齐导入导出按钮后菜单数量超限")
+			}
+			button := model.SystemMenu{Name: permissions[code], Kind: model.MenuButton, ParentId: float64(pageID), Permission: &code, Enabled: true}
+			if err := r.validateMenu(tx, &button); err != nil {
+				return false, err
+			}
+			if err := persistSystemMenu(tx, &button); err != nil {
+				return false, err
+			}
+			if adminID != 0 {
+				if err := tx.Create(&model.RoleMenu{RoleID: adminID, MenuID: button.ID}).Error; err != nil {
+					return false, err
+				}
+			}
+			added++
+		}
+	}
+	if added != 0 && adminID != 0 {
+		if err := revokeRole(tx, adminID); err != nil {
+			return false, err
+		}
+	}
+	return added != 0, tx.Create(&model.IAMMigration{Key: key}).Error
 }

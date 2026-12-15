@@ -9,6 +9,8 @@
 {{- $query := printf "%s:query" .Permission }}
 {{- $create := printf "%s:create" .Permission }}
 {{- $update := printf "%s:update" .Permission }}
+{{- $import := printf "%s:import" .Permission }}
+{{- $export := printf "%s:export" .Permission }}
 {{- $delete := printf "%s:delete" .Permission }}
 
 DO $seed$
@@ -33,7 +35,7 @@ WITH applied AS (
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE route_name = {{sql $route}})
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE component = {{sql $component}})
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE permission = {{sql $query}})
-      AND NOT EXISTS (SELECT 1 FROM system_menu WHERE permission IN ({{sql $create}}, {{sql $update}}, {{sql $delete}}))
+      AND NOT EXISTS (SELECT 1 FROM system_menu WHERE permission IN ({{sql $create}}, {{sql $update}}, {{sql $delete}}, {{sql $import}}, {{sql $export}}))
     RETURNING id
 ), buttons AS (
     INSERT INTO system_menu (name, kind, parent_id, permission, sort, enabled, created_at, updated_at)
@@ -41,7 +43,9 @@ WITH applied AS (
     FROM page CROSS JOIN (VALUES
         ('新增', {{sql $create}}),
         ('编辑', {{sql $update}}),
-        ('删除', {{sql $delete}})
+        ('删除', {{sql $delete}}),
+        ('导入', {{sql $import}}),
+        ('导出', {{sql $export}})
     ) AS button(name, permission)
     RETURNING id
 ), granted AS (

@@ -90,6 +90,9 @@ func compareFields(diff *Diff, old, current []FieldDef) {
 			field.MaxLength > 0 && (before.MaxLength == 0 || before.MaxLength > field.MaxLength) {
 			diff.Breaking = append(diff.Breaking, name+" 的必填、唯一或长度约束收紧，需核对旧数据与请求")
 		}
+		if before.Widget != field.Widget || before.QueryType != field.QueryType {
+			diff.Breaking = append(diff.Breaking, name+" 的控件或查询运算符改变，需核对存储格式与调用方")
+		}
 		if before.ReadOnly != field.ReadOnly || before.Sensitive != field.Sensitive ||
 			fieldPolicy(before) != fieldPolicy(field) || before.Search && !field.Search {
 			diff.Breaking = append(diff.Breaking, name+" 的读写策略、敏感性或筛选能力变化，需核对调用方与权限")

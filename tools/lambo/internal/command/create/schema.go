@@ -31,6 +31,10 @@ type Spec struct {
 }
 
 type Field struct {
+	noActive    bool
+	Widget      string      `json:"widget,omitempty"`
+	QueryType   string      `json:"queryType,omitempty"`
+	Sensitive   bool        `json:"sensitive,omitempty"`
 	Description string      `json:"description,omitempty"`
 	Name        string      `json:"name"`
 	Label       string      `json:"label"`
@@ -43,10 +47,7 @@ type Field struct {
 	Options     []Option    `json:"options"`
 }
 
-type Option struct {
-	Label string      `json:"label"`
-	Value interface{} `json:"value"`
-}
+type Option = contract.SchemaOption
 
 type templateData struct {
 	Spec
@@ -97,17 +98,25 @@ var permissionPattern = regexp.MustCompile(`^[a-z][a-z0-9:_-]*$`)
 func stringLength(value string) int { return len(utf16.Encode([]rune(value))) }
 
 func loadSpec(name, path string) (Spec, error) {
+	if path == "" {
+		return decodeSpec(name, nil)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Spec{}, fmt.Errorf("读取字段定义：%w", err)
+	}
+	return decodeSpec(name, data)
+}
+
+// decodeSpec 供单模块、批量清单与本地可视化配置共用。
+func decodeSpec(name string, data []byte) (Spec, error) {
 	spec := Spec{Name: name, Domain: "business", Title: name, API: "/api/" + name, Permission: "business:" + name, IDType: "number"}
 	if !namePattern.MatchString(name) {
 		return spec, fmt.Errorf("名称 %q 必须使用小写英文、数字及中间的连字符或下划线", name)
 	}
-	if path == "" {
+	if data == nil {
 		spec.Fields = []Field{{Name: "name", Label: "名称", Type: "string", Required: true, Search: true, MaxLength: 128}}
 	} else {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return spec, fmt.Errorf("读取字段定义：%w", err)
-		}
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.DisallowUnknownFields()
 		decoder.UseNumber()
@@ -148,8 +157,8 @@ func loadSpec(name, path string) (Spec, error) {
 		if !fieldPattern.MatchString(field.Name) || names[field.Name] || goNames[goName] || !token.IsIdentifier(goName) {
 			return spec, fmt.Errorf("字段名 %q 非法、重复或与系统字段冲突", field.Name)
 		}
-		if field.Search && (field.Name == "page" || field.Name == "pageSize") {
-			return spec, fmt.Errorf("查询字段 %s 与分页参数冲突", field.Name)
+		if field.Search && (field.Name == "page" || field.Name == "pageSize" || field.Name == "selectedId") {
+			return spec, fmt.Errorf("查询字段 %s 与分页或导出参数冲突", field.Name)
 		}
 		names[field.Name], goNames[goName] = true, true
 		if strings.TrimSpace(field.Label) == "" {
@@ -176,8 +185,20 @@ func loadSpec(name, path string) (Spec, error) {
 				}
 			}
 		}
+		if err := contract.ValidateControl(field.Name, field.Type, field.Widget, field.QueryType, field.Search, field.MaxLength, field.Default, field.Options); err != nil {
+			return spec, err
+		}
+		if field.Sensitive && field.Search {
+			return spec, fmt.Errorf("敏感字段 %s 不能作为查询条件", field.Name)
+		}
+		if field.QueryType == "between" {
+			goNames[goName+"Start"], goNames[goName+"End"] = true, true
+			if names[field.Name+"Start"] || names[field.Name+"End"] {
+				return spec, fmt.Errorf("查询字段 %s 的区间参数与已有字段冲突", field.Name)
+			}
+		}
 		if field.Default != nil {
-			if !field.accepts(field.Default) || (len(values) > 0 && !values[jsonValue(field.Default)]) {
+			if !field.accepts(field.Default) || (len(values) > 0 && field.Widget != "checkbox" && !values[jsonValue(field.Default)]) {
 				return spec, fmt.Errorf("字段 %s 的默认值不符合字段类型或选项", field.Name)
 			}
 			if value, ok := field.Default.(string); ok && ((field.Required && strings.TrimSpace(value) == "") || (field.MaxLength > 0 && stringLength(value) > field.MaxLength)) {
@@ -216,12 +237,38 @@ func (s Spec) UsesStringValidation() bool {
 		return true
 	}
 	for _, f := range s.Fields {
-		if f.Type == "string" && f.Required && (!f.ReadOnly || f.Search) {
+		if f.Type == "string" && (f.Required || f.Widget == "checkbox") && (!f.ReadOnly || f.Search) {
 			return true
 		}
 	}
 	return false
 }
+func (s Spec) UsesAttachment() bool {
+	for _, f := range s.Fields {
+		if (f.Widget == "file" || f.Widget == "image") && (!f.ReadOnly || f.Search) {
+			return true
+		}
+	}
+	return false
+}
+
+// Writable 只限制提交值，查询和详情仍可匹配停用的历史选项。
+func (f Field) Writable() Field {
+	var active []Option
+	for _, option := range f.Options {
+		if !option.Disabled {
+			active = append(active, option)
+		}
+	}
+	if len(f.Options) != 0 {
+		f.Options = active
+		f.noActive = len(active) == 0
+	}
+	return f
+}
+
+func (f Field) NoActive() bool { return f.noActive }
+
 func (s Spec) UsesStringLength() bool {
 	for _, f := range s.Fields {
 		if f.MaxLength > 0 && (!f.ReadOnly || f.Search) {
@@ -232,7 +279,7 @@ func (s Spec) UsesStringLength() bool {
 }
 func (s Spec) UsesSubstringSearch() bool {
 	for _, f := range s.SearchFields() {
-		if f.Type == "string" && len(f.Options) == 0 {
+		if f.Operator() == "like" {
 			return true
 		}
 	}
@@ -299,7 +346,43 @@ func (f Field) GoType() string {
 		return "string"
 	}
 }
+func (f Field) Operator() string {
+	if f.QueryType != "" {
+		return f.QueryType
+	}
+	if f.Type == "string" && len(f.Options) == 0 && (f.Widget == "" || f.Widget == "input" || f.Widget == "textarea" || f.Widget == "editor") {
+		return "like"
+	}
+	return "eq"
+}
+
+func (f Field) DateLayout() string {
+	switch f.Widget {
+	case "date":
+		return "2006-01-02"
+	case "datetime":
+		return "2006-01-02 15:04:05"
+	}
+	return ""
+}
+
 func (f Field) Component() string {
+	switch f.Widget {
+	case "textarea", "input":
+		return "Input"
+	case "radio":
+		return "RadioGroup"
+	case "checkbox":
+		return "BusinessCheckbox"
+	case "date", "datetime":
+		return "DatePicker"
+	case "image", "file":
+		return "BusinessAttachment"
+	case "editor":
+		return "BusinessEditor"
+	case "tree":
+		return "TreeSelect"
+	}
 	if len(f.Options) > 0 || f.Type == "boolean" {
 		return "Select"
 	}

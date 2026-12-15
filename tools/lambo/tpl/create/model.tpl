@@ -6,7 +6,8 @@ import (
  "fmt"
  {{if .UsesNumberValidation}}"math"{{end}}
  {{if .UsesStringValidation}}"strings"{{end}}
- "time"
+{{if .UsesAttachment}} "strconv"
+{{end}} "time"
  {{if .UsesStringLength}}"unicode/utf16"{{end}}
 
  "{{.Module}}/pkg/pagination"
@@ -44,8 +45,10 @@ type {{.StructName}}Payload struct {
 type {{.StructName}}Query struct {
  Page int `form:"page"`
  PageSize int `form:"pageSize"`
-{{range .SearchFields}} {{.GoName}} *{{.GoType}} `form:"{{.Name}}"`
-{{end}}}
+{{range .SearchFields}}{{if eq .Operator "between"}} {{.GoName}}Start *string `form:"{{.Name}}Start"`
+ {{.GoName}}End *string `form:"{{.Name}}End"`
+{{else}} {{.GoName}} *{{.GoType}} `form:"{{.Name}}"`
+{{end}}{{end}}}
 
 type {{.StructName}}Page struct {
  Items []{{.StructName}} `json:"items"`
@@ -66,7 +69,7 @@ func (p *{{.StructName}}Payload) Validate() error {
 {{range .EditableFields}} if p.{{.GoName}} == nil {
   {{if .Required}}return invalid({{json (printf "请提供%s" .Label)}}){{end}}
  } else {
-  {{template "validate-field" .}}
+  {{template "validate-field" .Writable}}
  }
 {{end}} return nil
 }
@@ -75,10 +78,21 @@ func (p *{{.StructName}}Query) Validate() error {
  invalid := func(message string) error { return fmt.Errorf("%w: %s", Err{{.StructName}}Invalid, message) }
  if p == nil { return invalid("缺少查询参数") }
  if err := pagination.Validate(p.Page,p.PageSize,Err{{.StructName}}Invalid); err!=nil {return err}
-{{range .SearchFields}} if p.{{.GoName}} != nil {
+{{range .SearchFields}}{{if eq .Operator "between"}}
+ for _, bound := range []*string{p.{{.GoName}}Start, p.{{.GoName}}End} {
+  if bound != nil {
+   if parsed, err := time.Parse({{json .DateLayout}}, *bound); err != nil || parsed.Format({{json .DateLayout}}) != *bound {
+    return invalid({{json (printf "%s日期格式错误" .Label)}})
+   }
+  }
+ }
+ if p.{{.GoName}}Start != nil && p.{{.GoName}}End != nil && *p.{{.GoName}}Start > *p.{{.GoName}}End {
+  return invalid({{json (printf "%s开始时间不能晚于结束时间" .Label)}})
+ }
+{{else}} if p.{{.GoName}} != nil {
   {{template "validate-field" .}}
  }
-{{end}} return nil
+{{end}}{{end}} return nil
 }
 
 func Validate{{.StructName}}ID(id {{.IDGoType}}) error {
@@ -100,7 +114,27 @@ func Validate{{.StructName}}ID(id {{.IDGoType}}) error {
  if math.IsNaN(*p.{{.GoName}}) || math.IsInf(*p.{{.GoName}}, 0) || (math.Trunc(*p.{{.GoName}}) == *p.{{.GoName}} && math.Abs(*p.{{.GoName}}) > 9007199254740991) {
   return invalid({{json (printf "%s必须是有效数字" .Label)}})
  }
- {{end}}{{if .Options}}
+ {{end}}{{if .DateLayout}}
+ if parsed, err := time.Parse({{json .DateLayout}}, *p.{{.GoName}}); err != nil || parsed.Format({{json .DateLayout}}) != *p.{{.GoName}} {
+  return invalid({{json (printf "%s日期格式错误" .Label)}})
+ }
+ {{else if or (eq .Widget "image") (eq .Widget "file")}}
+ if id, err := strconv.ParseUint(*p.{{.GoName}},10,64); err != nil || id == 0 || id > 9007199254740991 || strconv.FormatUint(id,10) != *p.{{.GoName}} {
+  return invalid({{json (printf "%s附件编号无效" .Label)}})
+ }
+ {{end}}{{if .NoActive}}
+ return invalid({{json (printf "%s没有可用选项" .Label)}})
+ {{else if eq .Widget "checkbox"}}
+ seen := make(map[string]bool)
+ for _, part := range strings.Split(*p.{{.GoName}}, ",") {
+  switch part {
+  case {{range $index, $option := .Options}}{{if $index}},{{end}}{{json $option.Value}}{{end}}:
+   if seen[part] {return invalid({{json (printf "%s不能重复选择" .Label)}})}
+   seen[part] = true
+  default: return invalid({{json (printf "请选择有效的%s" .Label)}})
+  }
+ }
+ {{else if .Options}}
  switch *p.{{.GoName}} {
  case {{range $index, $option := .Options}}{{if $index}},{{end}}{{json $option.Value}}{{end}}:
  default: return invalid({{json (printf "请选择有效的%s" .Label)}})

@@ -36,6 +36,8 @@ type Schema struct {
 
 // SchemaField 是生成器可直接消费的字段定义。
 type SchemaField struct {
+	Widget       string         `json:"widget,omitempty"`
+	QueryType    string         `json:"queryType,omitempty"`
 	Name         string         `json:"name"`
 	Label        string         `json:"label"`
 	Type         string         `json:"type"`
@@ -55,6 +57,7 @@ type SchemaField struct {
 
 // SchemaOption 由枚举成员派生，选项、筛选与回显复用同一份定义。
 type SchemaOption struct {
+	Parent   interface{} `json:"parent,omitempty"`
 	Label    string      `json:"label"`
 	Value    interface{} `json:"value"`
 	Disabled bool        `json:"disabled,omitempty"`
@@ -139,6 +142,7 @@ func (c *Contract) Derive() Schema {
 	}
 	for _, f := range c.Fields {
 		field := SchemaField{
+			Widget: f.Widget, QueryType: f.QueryType,
 			Name: f.Name, Label: f.Label, Type: f.EffectiveType(enums), GoType: goType(f.EffectiveType(enums)),
 			Enum: f.Enum, Required: f.Required, Search: f.Search, ReadOnly: f.ReadOnly,
 			MaxLength: f.MaxLength, Default: f.Default, ModifyPolicy: f.ModifyPolicy,
@@ -149,7 +153,7 @@ func (c *Contract) Derive() Schema {
 				members := append([]EnumMember(nil), e.Members...)
 				sort.SliceStable(members, func(i, j int) bool { return members[i].Sort < members[j].Sort })
 				for _, m := range members {
-					field.Options = append(field.Options, SchemaOption{Label: m.Label, Value: m.Value, Disabled: m.Disabled})
+					field.Options = append(field.Options, SchemaOption{Label: m.Label, Value: m.Value, Disabled: m.Disabled, Parent: m.Parent})
 				}
 			}
 		}

@@ -23,7 +23,7 @@ WITH applied AS (
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE route_name = 'BusinessCategory')
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE component = '/business/category/index')
       AND NOT EXISTS (SELECT 1 FROM system_menu WHERE permission = 'catalog:category:query')
-      AND NOT EXISTS (SELECT 1 FROM system_menu WHERE permission IN ('catalog:category:create', 'catalog:category:update', 'catalog:category:delete'))
+      AND NOT EXISTS (SELECT 1 FROM system_menu WHERE permission IN ('catalog:category:create', 'catalog:category:update', 'catalog:category:delete', 'catalog:category:import', 'catalog:category:export'))
     RETURNING id
 ), buttons AS (
     INSERT INTO system_menu (name, kind, parent_id, permission, sort, enabled, created_at, updated_at)
@@ -31,7 +31,9 @@ WITH applied AS (
     FROM page CROSS JOIN (VALUES
         ('新增', 'catalog:category:create'),
         ('编辑', 'catalog:category:update'),
-        ('删除', 'catalog:category:delete')
+        ('删除', 'catalog:category:delete'),
+        ('导入', 'catalog:category:import'),
+        ('导出', 'catalog:category:export')
     ) AS button(name, permission)
     RETURNING id
 ), granted AS (

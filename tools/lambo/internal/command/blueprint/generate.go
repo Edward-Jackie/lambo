@@ -450,6 +450,7 @@ func contractSpec(c *contract.Contract) (create.Spec, error) {
 	}
 	for _, f := range c.Fields {
 		field := create.Field{
+			Widget: f.Widget, QueryType: f.QueryType, Sensitive: f.Sensitive,
 			Name: f.Name, Label: f.Label, Type: f.EffectiveType(enums),
 			Required: f.Required, Search: f.Search, ReadOnly: f.ReadOnly, MaxLength: f.MaxLength,
 			Default: f.Default,
@@ -462,7 +463,7 @@ func contractSpec(c *contract.Contract) (create.Spec, error) {
 			members := append([]contract.EnumMember(nil), e.Members...)
 			sort.SliceStable(members, func(i, j int) bool { return members[i].Sort < members[j].Sort })
 			for _, m := range members {
-				field.Options = append(field.Options, create.Option{Label: m.Label, Value: m.Value})
+				field.Options = append(field.Options, create.Option{Label: m.Label, Value: m.Value, Parent: m.Parent, Disabled: m.Disabled})
 			}
 			// 关键状态由动作接口变更；普通字典枚举仍可编辑，合法值由契约选项校验。
 			if f.ModifyPolicy == "action" || f.ModifyPolicy == "backend" || f.ModifyPolicy == "readonly" {

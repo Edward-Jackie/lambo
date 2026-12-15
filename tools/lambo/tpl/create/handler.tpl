@@ -6,7 +6,9 @@ import (
  "errors"
  "fmt"
  "net/http"
+ "net/url"
 
+ "{{.Module}}/pkg/excel"
  "{{.Module}}/pkg/helper/request"
  "github.com/gin-gonic/gin"
  "go.uber.org/zap"
@@ -25,6 +27,8 @@ func {{.StructName}}MenuRegistration() {{if eq .Domain "business"}}sysmodel{{els
    {{.StructName}}PermissionQuery: {{json (printf "查询%s" .Title)}},
    {{.StructName}}PermissionCreate: {{json (printf "新增%s" .Title)}},
    {{.StructName}}PermissionUpdate: {{json (printf "编辑%s" .Title)}},
+   {{.StructName}}PermissionImport: {{json (printf "导入%s" .Title)}},
+   {{.StructName}}PermissionExport: {{json (printf "导出%s" .Title)}},
    {{.StructName}}PermissionDelete: {{json (printf "删除%s" .Title)}},
   },
  }
@@ -35,6 +39,8 @@ const (
  {{.StructName}}PermissionQuery = {{json (printf "%s:query" .Permission)}}
  {{.StructName}}PermissionCreate = {{json (printf "%s:create" .Permission)}}
  {{.StructName}}PermissionUpdate = {{json (printf "%s:update" .Permission)}}
+ {{.StructName}}PermissionImport = {{json (printf "%s:import" .Permission)}}
+ {{.StructName}}PermissionExport = {{json (printf "%s:export" .Permission)}}
  {{.StructName}}PermissionDelete = {{json (printf "%s:delete" .Permission)}}
  {{.LowerName}}MaxBodyBytes = 1 << 20
 )
@@ -62,6 +68,10 @@ func (h *{{.StructName}}Handler) RegisterRoutes(router gin.IRouter, authorize fu
   }
  }
  router.GET({{.StructName}}APIPath, require({{.StructName}}PermissionQuery), h.List{{.StructName}})
+ router.GET({{.StructName}}APIPath+"/export", require({{.StructName}}PermissionExport), h.Export{{.StructName}})
+ router.GET({{.StructName}}APIPath+"/import-template", require({{.StructName}}PermissionImport), h.{{.StructName}}ImportTemplate)
+ router.POST({{.StructName}}APIPath+"/import", require({{.StructName}}PermissionImport), h.Import{{.StructName}})
+ router.POST({{.StructName}}APIPath+"/batch-delete", require({{.StructName}}PermissionDelete), h.BatchDelete{{.StructName}})
  router.GET({{.StructName}}APIPath+"/:id", require({{.StructName}}PermissionQuery), h.Get{{.StructName}})
  router.POST({{.StructName}}APIPath, require({{.StructName}}PermissionCreate), h.Create{{.StructName}})
  router.PUT({{.StructName}}APIPath+"/:id", require({{.StructName}}PermissionUpdate), h.Update{{.StructName}})
@@ -116,6 +126,58 @@ func (h *{{.StructName}}Handler) Delete{{.StructName}}(ctx *gin.Context) {
  resp.HandleSuccess(ctx, nil)
 }
 
+func (h *{{.StructName}}Handler) BatchDelete{{.StructName}}(ctx *gin.Context) {
+ invalid:=fmt.Errorf("%w: 请提供唯一的 ids 数组",model.Err{{.StructName}}Invalid)
+ fields,err:=request.JSONFields(ctx,{{.LowerName}}MaxBodyBytes,invalid)
+ if err!=nil{h.handle{{.StructName}}Error(ctx,err);return}
+ var ids []{{.IDGoType}}
+ if len(fields)!=1 || json.Unmarshal(fields["ids"],&ids)!=nil {
+  h.handle{{.StructName}}Error(ctx,invalid)
+  return
+ }
+ if err=h.{{.LowerName}}Service.BatchDelete{{.StructName}}(ctx.Request.Context(),ids);err!=nil{
+  h.handle{{.StructName}}Error(ctx,err);return
+ }
+ h.logger.WithContext(ctx).Info("批量删除业务记录",zap.String("resource",{{json .Name}}),zap.Any("ids",ids))
+ resp.HandleSuccess(ctx,gin.H{"count":len(ids)})
+}
+
+func (h *{{.StructName}}Handler) {{.StructName}}ImportTemplate(ctx *gin.Context) {
+ data,err:=h.{{.LowerName}}Service.{{.StructName}}ImportTemplate()
+ if err!=nil{h.handle{{.StructName}}Error(ctx,err);return}
+ if err=excel.Download(ctx.Writer,{{json (printf "%s导入模板" .Title)}},data);err!=nil{
+  h.logger.WithContext(ctx).Error("下载导入模板失败",zap.String("resource",{{json .Name}}),zap.Error(err))
+  return
+ }
+ h.logger.WithContext(ctx).Info("下载导入模板",zap.String("resource",{{json .Name}}))
+}
+
+func (h *{{.StructName}}Handler) Import{{.StructName}}(ctx *gin.Context) {
+ data,err:=excel.Upload(ctx.Writer,ctx.Request)
+ if err!=nil{h.handle{{.StructName}}Error(ctx,err);return}
+ count,err:=h.{{.LowerName}}Service.Import{{.StructName}}(ctx.Request.Context(),data)
+ if err!=nil{h.handle{{.StructName}}Error(ctx,err);return}
+ h.logger.WithContext(ctx).Info("导入业务记录",zap.String("resource",{{json .Name}}),zap.Int("count",count))
+ resp.HandleSuccess(ctx,gin.H{"count":count})
+}
+
+func (h *{{.StructName}}Handler) Export{{.StructName}}(ctx *gin.Context) {
+ var query model.{{.StructName}}Query
+ var selected struct {IDs []{{.IDGoType}} `form:"selectedId"`}
+ // 严格拒绝错误的查询串，避免勾选参数被忽略后扩大导出范围。
+ if _,err:=url.ParseQuery(ctx.Request.URL.RawQuery);err!=nil || ctx.ShouldBindQuery(&query)!=nil || ctx.ShouldBindQuery(&selected)!=nil {
+  h.handle{{.StructName}}Error(ctx,fmt.Errorf("%w: 查询参数格式错误",model.Err{{.StructName}}Invalid))
+  return
+ }
+ data,count,err:=h.{{.LowerName}}Service.Export{{.StructName}}(ctx.Request.Context(),query,selected.IDs)
+ if err!=nil{h.handle{{.StructName}}Error(ctx,err);return}
+ if err=excel.Download(ctx.Writer,{{json (printf "%s导出" .Title)}},data);err!=nil{
+  h.logger.WithContext(ctx).Error("下载导出文件失败",zap.String("resource",{{json .Name}}),zap.Error(err))
+  return
+ }
+ h.logger.WithContext(ctx).Info("导出业务记录",zap.String("resource",{{json .Name}}),zap.Int("count",count))
+}
+
 func (h *{{.StructName}}Handler) {{.LowerName}}ID(ctx *gin.Context) ({{.IDGoType}}, error) {
  {{if eq .IDType "string"}}id := ctx.Param("id")
  return id, model.Validate{{.StructName}}ID(id){{else}}return request.UintID(ctx.Param("id"),model.Err{{.StructName}}Invalid,model.Validate{{.StructName}}ID){{end}}
@@ -142,7 +204,7 @@ func (h *{{.StructName}}Handler) handle{{.StructName}}Error(ctx *gin.Context, er
  switch {
  case errors.As(err, &limit): resp.HandleError(ctx, http.StatusRequestEntityTooLarge, 1, "请求体过大", nil)
 {{if .DataScope}} case errors.Is(err, {{if eq .Domain "business"}}sysmodel{{else}}model{{end}}.ErrIAMForbidden): resp.HandleError(ctx, http.StatusForbidden, 1, "无权操作该数据", nil)
-{{end}} case errors.Is(err, model.Err{{.StructName}}Invalid): resp.HandleError(ctx, http.StatusBadRequest, 1, err.Error(), nil)
+{{end}} case errors.Is(err, model.Err{{.StructName}}Invalid),errors.Is(err,excel.ErrInvalid): resp.HandleError(ctx, http.StatusBadRequest, 1, err.Error(), nil)
  case errors.Is(err, model.Err{{.StructName}}NotFound): resp.HandleError(ctx, http.StatusNotFound, 1, "记录不存在", nil)
  default:
   h.logger.WithContext(ctx).Error("业务接口失败", zap.String("resource", {{json .Name}}), zap.String("method", ctx.Request.Method), zap.Error(err))

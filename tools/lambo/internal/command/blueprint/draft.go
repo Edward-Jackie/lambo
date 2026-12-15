@@ -53,9 +53,9 @@ const draftTemplate = `# {{ .Contract.Title }} — 设计草图
 {{ end }}
 普通 CRUD 由模板提供基础字段。流程模块在手写模型和迁移中核对相应字段。提交、审核、生效等业务时间按需要单独定义，写明可空条件、赋值方和时区。
 
-| 业务字段 | 中文名 | 类型 | 必填 | 默认值 | 查询 | 赋值或修改策略 | 约束 | 备注 |
+| 业务字段 | 中文名 | 类型及控件 | 必填 | 默认值 | 查询 | 赋值或修改策略 | 约束 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-{{ range .Contract.Fields }}| {{ .Name }} | {{ .Label | cell }} | {{ .Type }}{{ if .Enum }} → {{ .Enum }}{{ end }}{{ if .BusinessType }}（{{ .BusinessType | cell }}）{{ end }} | {{ if .Required }}是{{ else }}否{{ end }} | {{ if ne .Default nil }}{{ printf "%v" .Default | cell }}{{ else }}—{{ end }} | {{ if .Search }}是{{ else }}否{{ end }} | {{ if .ModifyPolicy }}{{ .ModifyPolicy }}{{ else if .ReadOnly }}readonly{{ else }}editable{{ end }} | {{ if .Unique }}唯一；{{ end }}{{ if .MaxLength }}长度 ≤ {{ .MaxLength }}；{{ end }}{{ if .Sensitive }}敏感；{{ end }}{{ if .ReadOnly }}只读{{ end }} | {{ if .Description }}{{ .Description | cell }}{{ else }}待补齐含义与赋值规则{{ end }} |
+{{ range .Contract.Fields }}| {{ .Name }} | {{ .Label | cell }} | {{ .Type }}{{ if .Enum }} → {{ .Enum }}{{ end }}{{ if .BusinessType }}（{{ .BusinessType | cell }}）{{ end }}{{ if .Widget }} / {{ .Widget }}{{ end }} | {{ if .Required }}是{{ else }}否{{ end }} | {{ if ne .Default nil }}{{ printf "%v" .Default | cell }}{{ else }}—{{ end }} | {{ if .QueryType }}{{ .QueryType }}{{ else if .Search }}是{{ else }}否{{ end }} | {{ if .ModifyPolicy }}{{ .ModifyPolicy }}{{ else if .ReadOnly }}readonly{{ else }}editable{{ end }} | {{ if .Unique }}唯一；{{ end }}{{ if .MaxLength }}长度 ≤ {{ .MaxLength }}；{{ end }}{{ if .Sensitive }}敏感；{{ end }}{{ if .ReadOnly }}只读{{ end }} | {{ if .Description }}{{ .Description | cell }}{{ else }}待补齐含义与赋值规则{{ end }} |
 {{ end }}
 只读与动作专属字段不会进入通用可编辑提交体；关键状态只能由动作接口变更。
 
@@ -104,7 +104,9 @@ const draftTemplate = `# {{ .Contract.Title }} — 设计草图
 
 - 列表 ` + "`GET {{ .Contract.API }}`" + `：分页、多条件查询、按 ID 倒序；响应 ` + "`{ items, total }`" + `。
 - 详情 ` + "`GET {{ .Contract.API }}/:id`" + `；新增 ` + "`POST`" + `；编辑 ` + "`PUT`" + `（完整替换）；删除 ` + "`DELETE`" + `。
-{{ if .Contract.Actions }}- 动作接口：` + "{{ range .Contract.Actions }}`POST {{ $.Contract.API }}/:id/{{ .Name }}`、{{ end }}" + `后端同时校验当前状态、权限码与数据范围。
+{{ if and (not .Contract.Actions) (not .Contract.TransactionRules) }}- 批量删除 POST {{ .Contract.API }}/batch-delete 使用删除范围，任一记录不可操作则回滚。
+- 导入 POST {{ .Contract.API }}/import 与模板 GET {{ .Contract.API }}/import-template 使用 {{ .Contract.Permission }}:import。导出 GET {{ .Contract.API }}/export 使用 {{ .Contract.Permission }}:export，按筛选和导出范围查询。
+{{ end }}{{ if .Contract.Actions }}- 动作接口：` + "{{ range .Contract.Actions }}`POST {{ $.Contract.API }}/:id/{{ .Name }}`、{{ end }}" + `后端同时校验当前状态、权限码与数据范围。
 {{ end }}- 权限码：` + "`{{ .Contract.Permission }}:query/create/update/delete`" + `{{ range .Contract.Actions }}、` + "`{{ .Permission }}`" + `{{ end }}；按钮权限来自数据库菜单，前端不提供绕过。
 - 错误语义：400 参数无效、401 未认证、403 无权限或非法状态、404 记录不存在、409 冲突或并发、413 请求体过大、500 通用失败。
 - 提交后刷新：列表、详情{{ if .Contract.Actions }}、待办统计与可执行按钮{{ end }}；快速切换条件时按请求序号丢弃旧响应。
