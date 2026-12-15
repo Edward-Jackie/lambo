@@ -1,6 +1,7 @@
 <script lang="ts" setup>
-import type { DataScopeApi } from '#/api/business/system-datascope';
 import type { SelectOption } from './data';
+
+import type { DataScopeApi } from '#/api/business/system-datascope';
 
 import { computed, ref } from 'vue';
 
@@ -21,15 +22,10 @@ import {
   updateDataScopeConfig,
 } from '#/api/business/system-datascope';
 
-import {
-  CUSTOM_SCOPE_VALUE,
-  fields,
-  getFormSchema,
-  title,
-} from './data';
+import { CUSTOM_SCOPE_VALUE, fields, getFormSchema, title } from './data';
 
 interface ModalData {
-  // id 即角色 ID；配置是角色属性的 upsert 投影，不是独立实体。
+  // 配置沿用角色 ID。
   id?: DataScopeApi.ID;
   mode: 'create' | 'detail' | 'edit';
   roles?: DataScopeApi.Row[];
@@ -41,6 +37,7 @@ const record = ref<DataScopeApi.Row>();
 const mode = ref<ModalData['mode']>('create');
 const loadError = ref(false);
 const emptyOptions = ref(false);
+const noAvailableRoles = ref(false);
 const recordID = ref<DataScopeApi.ID>();
 const scopeOptions = ref<DataScopeApi.Option[]>([]);
 const deptOptions = ref<SelectOption[]>([]);
@@ -91,6 +88,7 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
     record.value = undefined;
     loadError.value = false;
     emptyOptions.value = false;
+    noAvailableRoles.value = false;
     modalApi.setState({ loading: true, confirmDisabled: true });
     try {
       // 五档选项走后端单一真源；角色/部门选项由页面复用列表数据传入，避免重复请求。
@@ -98,14 +96,21 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
       if (sequence !== requestSequence) return;
       scopeOptions.value = options;
       deptOptions.value = data?.deptOptions ?? [];
-      emptyOptions.value = options.length === 0;
-
       if (mode.value !== 'detail') {
+        const roles = (data?.roles ?? []).filter((role) => role.unconfigured);
+        const available =
+          mode.value === 'create'
+            ? options.filter((option) => option.value !== 'self')
+            : options;
+        emptyOptions.value = available.length === 0;
+        noAvailableRoles.value = mode.value === 'create' && roles.length === 0;
+        // 空态不挂载表单，此时不能等待表单重置。
+        if (emptyOptions.value || noAvailableRoles.value) return;
         formApi.setState({
           schema: getFormSchema(
             mode.value,
-            options,
-            data?.roles ?? [],
+            available,
+            roles,
             deptOptions.value,
           ),
         });
@@ -133,7 +138,13 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
     }
   },
   onConfirm: async () => {
-    if (loadError.value || emptyOptions.value || mode.value === 'detail' || saving)
+    if (
+      loadError.value ||
+      emptyOptions.value ||
+      noAvailableRoles.value ||
+      mode.value === 'detail' ||
+      saving
+    )
       return;
     saving = true;
     modalApi.lock();
@@ -185,8 +196,14 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
     />
     <ElAlert
       v-else-if="emptyOptions"
-      title="数据范围选项为空，请检查后端 /api/system/datascope-options 接口"
+      title="暂无数据范围选项，请刷新后重试"
       type="warning"
+      :closable="false"
+    />
+    <ElAlert
+      v-else-if="noAvailableRoles"
+      title="暂无可新增配置的角色。修改已有配置请使用列表中的「设置」。"
+      type="info"
       :closable="false"
     />
     <ElDescriptions v-else-if="mode === 'detail'" :column="1" border>
@@ -197,20 +214,24 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
       >
         {{ record?.[field.name] ?? '—' }}
       </ElDescriptionsItem>
-      <ElDescriptionsItem label="数据范围">{{
-        detailScopeLabel
-      }}</ElDescriptionsItem>
-      <ElDescriptionsItem label="范围说明">{{
-        detailScopeDesc
-      }}</ElDescriptionsItem>
-      <ElDescriptionsItem label="自定义部门">{{
-        detailDeptNames
-      }}</ElDescriptionsItem>
+      <ElDescriptionsItem label="数据范围">
+        {{ detailScopeLabel }}
+      </ElDescriptionsItem>
+      <ElDescriptionsItem label="范围说明">
+        {{ detailScopeDesc }}
+      </ElDescriptionsItem>
+      <ElDescriptionsItem label="自定义部门">
+        {{ detailDeptNames }}
+      </ElDescriptionsItem>
     </ElDescriptions>
     <template v-else>
       <ElAlert
         class="mb-4"
-        :title="`档位由后端选项接口下发；选择「${customLabel}」时可配置部门，其它档位会清空部门清单。保存后相关角色需重新登录生效。`"
+        :title="
+          mode === 'create'
+            ? '仅可为默认「仅本人」且未关联部门的角色新增配置。已有配置请使用「设置」修改。保存后相关用户需重新登录。'
+            : `选择「${customLabel}」可配置部门，切换到其他范围会清空原部门。保存后相关用户需重新登录。`
+        "
         type="info"
         :closable="false"
       />

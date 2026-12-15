@@ -237,10 +237,7 @@ func (r *dataScopeConfigRepository) ListDataScopeConfig(ctx context.Context) ([]
 		if ids == nil {
 			ids = make([]uint64, 0)
 		}
-		configs = append(configs, model.DataScopeConfig{
-			RoleID: role.ID, RoleCode: role.Code, RoleName: role.Name,
-			DataScope: role.DataScope, DeptIDs: ids,
-		})
+		configs = append(configs, model.NewDataScopeConfig(role, ids))
 	}
 	return configs, nil
 }
@@ -257,10 +254,8 @@ func (r *dataScopeConfigRepository) GetDataScopeConfig(ctx context.Context, role
 	if err != nil {
 		return nil, err
 	}
-	return &model.DataScopeConfig{
-		RoleID: role.ID, RoleCode: role.Code, RoleName: role.Name,
-		DataScope: role.DataScope, DeptIDs: ids,
-	}, nil
+	config := model.NewDataScopeConfig(role, ids)
+	return &config, nil
 }
 
 func (r *dataScopeConfigRepository) SetDataScopeConfig(ctx context.Context, roleID uint64, payload model.DataScopeConfigPayload) (*model.DataScopeConfig, error) {
@@ -276,6 +271,19 @@ func (r *dataScopeConfigRepository) SetDataScopeConfig(ctx context.Context, role
 		if err := roleRecipients(tx, ctx, roleID); err != nil {
 			return err
 		}
+		// 在角色锁内重新判断，防止并发新增或旧页面覆盖其他管理员的配置。
+		if model.RequiredCode(ctx) == model.PermissionDataScopeCreate {
+			ids, err := roleDeptIDs(tx, roleID)
+			if err != nil {
+				return err
+			}
+			if !model.NewDataScopeConfig(role, ids).Unconfigured {
+				return iamConflict("该角色已有数据范围配置，请刷新后使用「设置」修改")
+			}
+			if *payload.DataScope == model.DataScopeSelf {
+				return iamInvalid("仅本人是默认范围，无需新增配置")
+			}
+		}
 		if *payload.DataScope == model.DataScopeCustom && len(payload.DeptIDs) > 0 {
 			var count int64
 			if err := tx.Model(&model.SystemDept{}).Where("id IN ? AND enabled = ?", payload.DeptIDs, true).Count(&count).Error; err != nil {
@@ -285,7 +293,7 @@ func (r *dataScopeConfigRepository) SetDataScopeConfig(ctx context.Context, role
 				return iamInvalid("自定义部门不存在或已停用")
 			}
 		}
-		if err := tx.Model(&role).Update("data_scope", string(*payload.DataScope)).Error; err != nil {
+		if err := updateIAMVersion(tx, &role, roleID, role.Version, map[string]any{"data_scope": *payload.DataScope}); err != nil {
 			return err
 		}
 		if err := tx.Where("role_id=?", roleID).Delete(&model.RoleDept{}).Error; err != nil {
@@ -319,7 +327,7 @@ func (r *dataScopeConfigRepository) ResetDataScopeConfig(ctx context.Context, ro
 		if err := roleRecipients(tx, ctx, roleID); err != nil {
 			return err
 		}
-		if err := tx.Model(&role).Update("data_scope", string(model.DataScopeSelf)).Error; err != nil {
+		if err := updateIAMVersion(tx, &role, roleID, role.Version, map[string]any{"data_scope": model.DataScopeSelf}); err != nil {
 			return err
 		}
 		if err := tx.Where("role_id=?", roleID).Delete(&model.RoleDept{}).Error; err != nil {

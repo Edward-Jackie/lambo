@@ -136,11 +136,21 @@ func (RoleDept) TableName() string { return "system_role_depts" }
 
 // DataScopeConfig 是角色数据范围配置的读写投影，不是独立实体。
 type DataScopeConfig struct {
-	RoleID    uint64    `json:"roleId"`
-	RoleCode  string    `json:"roleCode"`
-	RoleName  string    `json:"roleName"`
-	DataScope DataScope `json:"dataScope"`
-	DeptIDs   []uint64  `json:"deptIds"`
+	RoleID       uint64    `json:"roleId"`
+	RoleCode     string    `json:"roleCode"`
+	RoleName     string    `json:"roleName"`
+	DataScope    DataScope `json:"dataScope"`
+	DeptIDs      []uint64  `json:"deptIds"`
+	Unconfigured bool      `json:"unconfigured"`
+}
+
+// 新角色和重置后的角色都使用仅本人，且不关联任何自定义部门。
+func NewDataScopeConfig(role SystemRole, ids []uint64) DataScopeConfig {
+	return DataScopeConfig{
+		RoleID: role.ID, RoleCode: role.Code, RoleName: role.Name,
+		DataScope: role.DataScope, DeptIDs: ids,
+		Unconfigured: (role.DataScope == DataScopeSelf || role.DataScope == "") && len(ids) == 0,
+	}
 }
 
 // DataScopeOption 是枚举选项，供前端下拉复用 Go 侧单一真源。

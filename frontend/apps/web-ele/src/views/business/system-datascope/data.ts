@@ -85,7 +85,6 @@ export function getFormSchema(
       })),
       class: 'w-full',
     },
-    help: '档位与说明来自后端 /api/system/datascope-options',
     rules: z
       .string()
       .trim()

@@ -36,7 +36,7 @@ func NewSystemDataScopeHandler(handler *Handler, svc service.DataScopeService) *
 }
 
 // RegisterRoutes 显式接入应用权限判断；未配置时拒绝注册，避免产生公开写接口。
-// 配置本质是角色属性的 upsert：POST 用于首次创建、PUT 用于修改、DELETE 重置为默认拒绝。
+// POST 仅限仍为默认范围的角色，PUT 用于修改，DELETE 重置为仅本人。
 func (h *SystemDataScopeHandler) RegisterRoutes(router gin.IRouter, authorize func(*gin.Context, string) bool) error {
 	if router == nil || authorize == nil {
 		return errors.New("注册业务路由需要路由器和权限判断函数")

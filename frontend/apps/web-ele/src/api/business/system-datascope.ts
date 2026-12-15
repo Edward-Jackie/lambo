@@ -1,7 +1,7 @@
 import { requestClient } from '#/api/request';
 
 export namespace DataScopeApi {
-  // 此处的 ID 是角色 ID：数据范围配置是角色属性的 upsert 投影，不是独立实体。
+  // 数据范围配置沿用角色 ID。
   export type ID = number;
 
   // 五档值来自 Go 侧 AllDataScopes/DataScopeOptions 单一真源，由
@@ -20,6 +20,7 @@ export namespace DataScopeApi {
     roleName: string;
     dataScope: string;
     deptIds: number[];
+    unconfigured: boolean;
   }
 
   // decodeDataScopePayload 白名单：POST 额外需要 roleId；
@@ -68,7 +69,9 @@ export function updateDataScopeConfig(
 }
 // DELETE 语义是「重置为默认拒绝（仅本人）」，不是删除角色。
 export function resetDataScopeConfig(roleId: DataScopeApi.ID) {
-  return requestClient.delete(`${baseURL}/${encodeURIComponent(String(roleId))}`);
+  return requestClient.delete(
+    `${baseURL}/${encodeURIComponent(String(roleId))}`,
+  );
 }
 // 枚举选项走后端单一真源，禁止前端另维护一份档位定义。
 export function getDataScopeOptions() {
