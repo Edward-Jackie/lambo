@@ -13,6 +13,7 @@ import (
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/repository"
+	"github.com/Edward-Jackie/lambo/backend/pkg/config"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/password"
 	"github.com/spf13/viper"
 	"gorm.io/gorm"
@@ -73,22 +74,19 @@ func NewAuthService(repo *repository.AuthRepository, conf *viper.Viper) (*AuthSe
 	}
 	svc := &AuthService{repository: repo, dummyHash: dummy}
 	if conf.GetBool("bootstrap.enabled") {
+		if err := config.ValidateBootstrap(conf); err != nil {
+			return nil, err
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), bootstrapTimeout)
 		defer cancel()
 		for _, seed := range []struct{ key, role, name string }{{"admin", model.RoleAdmin, "管理员"}, {"reader", model.RoleReader, "只读用户"}} {
 			username := strings.TrimSpace(conf.GetString("bootstrap." + seed.key + "_username"))
-			if username == "" {
-				continue
-			}
 			_, err := repo.FindAccount(ctx, username)
 			if err == nil {
 				continue
 			}
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, err
-			}
-			if len(username) > 64 {
-				return nil, fmt.Errorf("初始化 %s 的登录账号不能超过 64 字节", seed.key)
 			}
 			hash, err := hashAccountPassword(conf.GetString("bootstrap." + seed.key + "_password"))
 			if err != nil {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/loginname"
 	"github.com/Edward-Jackie/lambo/backend/pkg/helper/password"
 	"github.com/spf13/viper"
 )
@@ -127,8 +128,8 @@ func ValidateBootstrap(conf *viper.Viper) error {
 	for _, role := range []string{"admin", "reader"} {
 		u, p := "bootstrap."+role+"_username", "bootstrap."+role+"_password"
 		name, secret := strings.TrimSpace(conf.GetString(u)), conf.GetString(p)
-		if name == "" || len(name) > 64 {
-			return fmt.Errorf("配置项 %s 需为 1 至 64 字节", u)
+		if err := loginname.Validate(name); err != nil {
+			return fmt.Errorf("配置项 %s 无效：%w", u, err)
 		}
 		if err := password.Validate(secret); err != nil {
 			return fmt.Errorf("配置项 %s 无效：%w", p, err)

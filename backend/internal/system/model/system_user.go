@@ -4,11 +4,11 @@ package model
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
 
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/loginname"
 	"github.com/Edward-Jackie/lambo/backend/pkg/pagination"
 )
 
@@ -24,12 +24,10 @@ var (
 	ErrSystemUserInvalid  = errors.New("参数无效")
 	ErrSystemUserNotFound = errors.New("记录不存在")
 	ErrUsernameRequired   = errors.New("请输入登录账号")
-	ErrUsernameInvalid    = errors.New("登录账号须以英文字母开头，只能包含英文字母、数字、下划线和短横线，长度为 1 至 64 个字符")
+	ErrUsernameInvalid    = loginname.ErrInvalid
 	ErrUsernameExists     = errors.New("登录账号已存在")
 	ErrRealNameExists     = errors.New("姓名已存在")
 )
-
-var usernamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 
 type SystemUser struct {
 	// 用户管理和个人资料共用编辑版本。
@@ -126,8 +124,8 @@ func (p *SystemUserPayload) Validate() error {
 	if username == "" {
 		return ErrUsernameRequired
 	}
-	if !usernamePattern.MatchString(username) {
-		return ErrUsernameInvalid
+	if err := loginname.Validate(username); err != nil {
+		return err
 	}
 	p.Username = &username
 	if p.RealName == nil {

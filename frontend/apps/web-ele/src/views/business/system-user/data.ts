@@ -108,26 +108,30 @@ export function getFormSchema(
       posts.push({ label: `已停用岗位 #${id}`, value: id });
     }
   });
+  const usernameRule = z
+    .string({ error: '请输入登录账号' })
+    .trim()
+    .min(1, '请输入登录账号')
+    .max(64, '登录账号最多 64 个字符')
+    .regex(/^[a-zA-Z]/, '登录账号须以英文字母开头')
+    .regex(/^[a-zA-Z0-9_-]+$/, '仅支持英文字母、数字、_ 和 -');
   const schema: VbenFormSchema<SystemUserApi.Payload>[] = [
     {
       fieldName: 'username',
       label: '登录账号',
       component: 'Input',
       defaultValue: '',
-      description: '英文字母开头，可用字母、数字、_ 和 -',
+      description:
+        user && !usernameRule.safeParse(user.username).success
+          ? '历史登录账号不符合当前规则，请更名后保存，并通知用户使用新账号登录。'
+          : '英文字母开头，可用字母、数字、_ 和 -',
       componentProps: {
         maxlength: 64,
         placeholder: '例如 zhangsan',
         showWordLimit: true,
         class: 'w-full',
       },
-      rules: z
-        .string({ error: '请输入登录账号' })
-        .trim()
-        .min(1, '请输入登录账号')
-        .max(64, '登录账号最多 64 个字符')
-        .regex(/^[a-zA-Z]/, '登录账号须以英文字母开头')
-        .regex(/^[a-zA-Z0-9_-]+$/, '仅支持英文字母、数字、_ 和 -'),
+      rules: usernameRule,
     },
   ];
   if (userId === undefined) {
