@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模块生成器 · Lambo</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script defer src="/studio.js"></script>
+</head>
+<body>
+  <header>
+    <div class="row">
+      <div class="brand"><strong>Lambo</strong> <span>模块生成器</span></div>
+      <div class="actions">
+        <input type="file" id="file" accept=".json,application/json" hidden>
+        <button id="load">导入配置</button>
+        <button id="save">下载清单</button>
+        <button id="preview" class="primary">预览全部</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <aside>
+      <div class="row">
+        <h2>模块 <span id="count"></span></h2>
+        <button id="add" class="plain">＋ 新增模块</button>
+      </div>
+      <nav id="modules" aria-label="模块列表"></nav>
+      <p>清单中的模块将一起生成。遇到同名或内容冲突时整批停止，不会覆盖手写代码。</p>
+      <small>仅本机可用 · 在终端按 Ctrl+C 关闭</small>
+    </aside>
+    <section>
+      <div class="row">
+        <h1>模块配置</h1>
+        <button id="remove" class="plain danger">移除当前模块</button>
+      </div>
+      <p id="hint" aria-live="polite">当前为示例配置。修改下方字段，或导入已有的单模块 JSON 和批量清单。</p>
+      <form id="config" autocomplete="off">
+        <div id="module" class="grid sheet"></div>
+        <div class="row">
+          <h2>业务字段</h2>
+          <button id="addField" type="button">＋ 新增字段</button>
+        </div>
+        <p>按此顺序生成表单和列表。展开「设置」编辑默认值、长度、说明和选项。ID 与记录时间由系统维护。</p>
+        <div id="fields" class="sheet"></div>
+      </form>
+      <div class="row status">
+        <span id="summary"></span>
+        <span>生成前先检查文件差异</span>
+      </div>
+    </section>
+  </main>
+  <dialog id="review" aria-labelledby="reviewTitle">
+    <div class="row">
+      <h2 id="reviewTitle">生成预览</h2>
+      <button id="back" class="plain">返回编辑</button>
+    </div>
+    <p id="root"></p>
+    <p id="result" role="status"></p>
+    <div id="comparison" hidden>
+      <select id="paths" aria-label="选择文件"></select>
+      <div id="panes"></div>
+    </div>
+    <div class="row footer">
+      <span id="totals"></span>
+      <button class="primary" id="write" disabled>确认生成</button>
+    </div>
+  </dialog>
+</body>
+</html>
