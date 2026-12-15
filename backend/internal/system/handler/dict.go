@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/service"
@@ -45,8 +46,9 @@ func (h *DictHandler) RegisterRoutes(router gin.IRouter, authorize func(*gin.Con
 	router.POST(DictAPIPath+"/items", require(model.PermissionDictCreate), h.CreateDictItem)
 	router.PUT(DictAPIPath+"/items/:id", require(model.PermissionDictUpdate), h.UpdateDictItem)
 	router.DELETE(DictAPIPath+"/items/:id", require(model.PermissionDictDelete), h.DeleteDictItem)
-	// 下拉/回显批量读取与历史值诊断，均复用查询权限。
-	router.GET(DictAPIPath+"/options", require(model.PermissionDictQuery), h.DictOptions)
+	router.GET(DictAPIPath+"/options", func(ctx *gin.Context) {
+		h.dictOptions(ctx, authorize)
+	})
 	router.POST(DictAPIPath+"/resolve", require(model.PermissionDictQuery), h.DictResolve)
 	return nil
 }
@@ -207,17 +209,51 @@ func (h *DictHandler) DeleteDictItem(ctx *gin.Context) {
 	resp.HandleSuccess(ctx, nil)
 }
 
-// DictOptions 一个接口批量取多个类型的选项，供前端下拉与回显。
-func (h *DictHandler) DictOptions(ctx *gin.Context) {
+// 系统工具可按页面查询权限读取本页的选项。批量请求必须逐项授权，不能混入其他字典。
+func canReadToolOptions(ctx *gin.Context, codes []string, authorize func(*gin.Context, string) bool) bool {
+	for _, code := range codes {
+		var permission string
+		switch code {
+		case "sys.config.kind", "sys.config.value_type":
+			permission = model.PermissionConfigQuery
+		case "sys.audit.category", "sys.audit.result":
+			permission = model.PermissionAuditQuery
+		default:
+			return false
+		}
+		if !authorize(ctx, permission) {
+			return false
+		}
+	}
+	return len(codes) > 0
+}
+
+func (h *DictHandler) dictOptions(ctx *gin.Context, authorize func(*gin.Context, string) bool) {
 	codes, err := model.ParseDictCodes(ctx.Query("codes"))
 	if err != nil {
 		h.handleDictError(ctx, err)
+		return
+	}
+	fullAccess := authorize(ctx, model.PermissionDictQuery)
+	if !fullAccess && !canReadToolOptions(ctx, codes, authorize) {
+		ctx.Abort()
+		resp.HandleError(ctx, http.StatusForbidden, 1, "无操作权限", nil)
 		return
 	}
 	result, err := h.dictService.Options(ctx.Request.Context(), codes)
 	if err != nil {
 		h.handleDictError(ctx, err)
 		return
+	}
+	// 停用成员仅供有字典查询权限的用户回显和维护。
+	if !fullAccess {
+		for code, options := range result.Types {
+			if !slices.Contains(codes, code) {
+				delete(result.Types, code)
+				continue
+			}
+			result.Types[code] = slices.DeleteFunc(options, func(item model.DictOption) bool { return !item.Enabled })
+		}
 	}
 	resp.HandleSuccess(ctx, result)
 }
