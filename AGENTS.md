@@ -1,6 +1,12 @@
 # Lambo 工程约定
 
-安装和运行见 [README.md](README.md)，功能范围见 [plan.md](plan.md)，架构决策见 [基础架构](docs/architecture/0001-foundation.md)。
+**项目使用入口**　涉及新模块、生成代码、菜单权限、数据迁移或交付验收时，先读 [Lambo 项目使用指南](docs/guide.md)，再按当前任务查阅对应章节。
+
+- 需求和设计先看[设计与权限](docs/guide.md#设计与权限)与[生成入口](docs/guide.md#选择生成入口)，分清蓝图契约和普通字段定义。
+- 开发和接入按[接入已有工程](docs/guide.md#接入已有工程)核对迁移、Wire、菜单和角色。改生成器查[模板与 API 契约](docs/generator.md)，改授权查 [IAM 规则](docs/iam.md)。
+- 交付前对照[验收清单](docs/guide.md#交付验收)与[当前待补项](docs/guide.md#当前待补项)，区分已生成、已装配、已授权和已实测。入口、命令、默认权限或手动步骤有变化时，同步维护指南及对应专项文档。
+
+安装和运行见 [README.md](README.md)，计划见 [plan.md](plan.md)，架构决策见 [基础架构](docs/architecture/0001-foundation.md)。
 
 ## 新功能先设计再开发
 

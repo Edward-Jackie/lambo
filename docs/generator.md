@@ -152,7 +152,7 @@ lambo create batch --schema modules.json --check
 
 生成器按 `domain` 将后端文件放入 `backend/internal/business` 或 `backend/internal/system` 的 `model`、`repository`、`service`、`handler`。前端统一在 `frontend/apps/web-ele/src` 下的 `api/business`、`views/business` 和 `router/routes/modules/business`。Vben 按 `/api/menu/all` 加载实际菜单，生成的路由文件不能替代数据库页面授权。
 
-先落实版本迁移和业务逻辑，再按[开发流程](../README.md#开发流程)登记 Wire 构造函数、会话路由和菜单目录。菜单种子保存在 `backend/internal/<域>/seed/<下划线名称>.sql`。文件中的 SQL 用于预览，实际安装和旧库补授见 [IAM 初始化](iam.md#初始化数据)。
+先落实版本迁移和业务逻辑，再按[项目使用指南](guide.md#接入已有工程)登记 Wire 构造函数、会话路由和菜单目录。菜单种子保存在 `backend/internal/<域>/seed/<下划线名称>.sql`。文件中的 SQL 用于预览，实际安装和旧库补授见 [IAM 初始化](iam.md#初始化数据)。
 
 开发环境 `VITE_GLOB_API_URL` 为 `/` 时，Vite 将完整 `/api` 路径代理到 `http://127.0.0.1:8000`。切换后端时将地址设为目标 origin，避免重复追加或删掉 `/api`。
 
