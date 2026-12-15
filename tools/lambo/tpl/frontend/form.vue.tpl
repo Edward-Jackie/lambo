@@ -50,9 +50,7 @@ const [Form, formApi] = useVbenForm<{{.StructName}}Api.Payload>({
 });
 
 const [Modal, modalApi] = useVbenModal<ModalData>({
-{{if $editor}}  // 富文本内部含预览弹窗，关闭后重建主表单，避免下一次打开仍指向子弹窗。
-  destroyOnClose: true,
-{{end}}{{if .UsesAttachment}}  onBeforeClose: uploadsReady,
+{{if .UsesAttachment}}  onBeforeClose: uploadsReady,
 {{end}}  onOpenChange: async (open) => {
     const sequence = ++requestSequence;
     if (!open) return;

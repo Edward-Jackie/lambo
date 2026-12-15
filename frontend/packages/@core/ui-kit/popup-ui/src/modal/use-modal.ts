@@ -181,7 +181,10 @@ export function useVbenModal<
       inheritAttrs: false,
     },
   );
-  injectData.extendApi?.(extendedApi);
+  // 只有与父组件连接的弹窗可以绑定外部调用入口，富文本等控件的内嵌弹窗使用自己的实例。
+  if (!isConsumed) {
+    injectData.extendApi?.(extendedApi);
+  }
 
   return [Modal, extendedApi] as const;
 }
