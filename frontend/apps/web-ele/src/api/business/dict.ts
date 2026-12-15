@@ -4,8 +4,8 @@ export namespace DictApi {
   export type ID = number;
 
   // 语义色调只保存标识，前端自行映射到组件外观。
-  export type Tone = '' | 'success' | 'warning' | 'danger' | 'info';
-  export type ValueType = 'string' | 'number' | 'boolean';
+  export type Tone = '' | 'danger' | 'info' | 'success' | 'warning';
+  export type ValueType = 'boolean' | 'number' | 'string';
 
   export interface TypeRow {
     id: ID;
@@ -139,21 +139,27 @@ export function getDictOptions(codes: string[]) {
 }
 
 export interface DictSelectOption {
+  disabled?: boolean;
   label: string;
   value: string;
 }
 
 // loadDictSelectOptions 一次批量取多个类型，转成 { label, value } 选项映射。
-// 停用项不会进入下拉；回显另用 resolveDictValues 保留历史值。
+// 仅允许选择启用项。维护字典时，可传入原值以只读方式回显已停用的当前项。
 export async function loadDictSelectOptions(
   codes: string[],
+  current: Record<string, string> = {},
 ): Promise<Record<string, DictSelectOption[]>> {
   const batch = await getDictOptions(codes);
   const result: Record<string, DictSelectOption[]> = {};
   for (const code of codes) {
     result[code] = (batch.types[code] ?? [])
-      .filter((item) => item.enabled)
-      .map((item) => ({ label: item.label, value: item.value }));
+      .filter((item) => item.enabled || item.value === current[code])
+      .map((item) => ({
+        disabled: !item.enabled,
+        label: item.enabled ? item.label : `${item.label}（已停用）`,
+        value: item.value,
+      }));
   }
   return result;
 }

@@ -42,10 +42,14 @@ const displayText: Record<string, string> = {
   failure: '失败',
 };
 
-export function fieldText(_name: string, value: unknown): string {
+export function fieldText(name: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
-  if (typeof value === 'string' && displayText[value]) {
-    return displayText[value];
+  if (
+    (name === 'category' || name === 'result') &&
+    typeof value === 'string' &&
+    Object.hasOwn(displayText, value)
+  ) {
+    return displayText[value] ?? value;
   }
   return String(value);
 }
@@ -62,7 +66,10 @@ export function getFormSchema(
       component: 'Select',
       defaultValue: categoryOptions[0]?.value,
       componentProps: { options: categoryOptions, class: 'w-full' },
-      rules: z.string().trim().min(1, '请选择类别'),
+      rules: z
+        .string({ error: '请选择类别' })
+        .trim()
+        .min(1, '请选择类别'),
     },
     {
       fieldName: 'module',
@@ -70,7 +77,11 @@ export function getFormSchema(
       component: 'Input',
       defaultValue: '',
       componentProps: { maxlength: 64, showWordLimit: true, class: 'w-full' },
-      rules: z.string().trim().min(1, '请输入模块').max(64),
+      rules: z
+        .string({ error: '请输入模块' })
+        .trim()
+        .min(1, '请输入模块')
+        .max(64),
     },
     {
       fieldName: 'action',
@@ -78,7 +89,11 @@ export function getFormSchema(
       component: 'Input',
       defaultValue: '',
       componentProps: { maxlength: 64, showWordLimit: true, class: 'w-full' },
-      rules: z.string().trim().min(1, '请输入动作').max(64),
+      rules: z
+        .string({ error: '请输入动作' })
+        .trim()
+        .min(1, '请输入动作')
+        .max(64),
     },
     {
       fieldName: 'result',
@@ -86,7 +101,10 @@ export function getFormSchema(
       component: 'Select',
       defaultValue: resultOptions[0]?.value,
       componentProps: { options: resultOptions, class: 'w-full' },
-      rules: z.string().trim().min(1, '请选择结果'),
+      rules: z
+        .string({ error: '请选择结果' })
+        .trim()
+        .min(1, '请选择结果'),
     },
     {
       fieldName: 'durationMs',
@@ -94,7 +112,7 @@ export function getFormSchema(
       component: 'InputNumber',
       defaultValue: 0,
       componentProps: { min: 0, class: 'w-full' },
-      rules: z.number().finite(),
+      rules: z.number({ error: '请输入耗时' }).finite(),
     },
     {
       fieldName: 'summary',

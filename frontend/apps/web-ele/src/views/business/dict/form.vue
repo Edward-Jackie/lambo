@@ -1,5 +1,7 @@
 <script lang="ts" setup>
-import type { DictApi } from '#/api/business/dict';
+import type { DictKind } from './data';
+
+import type { DictApi, DictSelectOption } from '#/api/business/dict';
 
 import { computed, ref } from 'vue';
 
@@ -13,11 +15,11 @@ import {
   createDictType,
   getDictItem,
   getDictType,
+  getDictTypeList,
   loadDictSelectOptions,
   updateDictItem,
   updateDictType,
 } from '#/api/business/dict';
-import { getDictTypeList } from '#/api/business/dict';
 
 import {
   fieldText,
@@ -28,7 +30,6 @@ import {
   title,
   typeFields,
 } from './data';
-import type { DictKind, SelectOption } from './data';
 
 interface ModalData {
   id?: DictApi.ID;
@@ -43,9 +44,8 @@ const record = ref<Record<string, unknown>>();
 const kind = ref<DictKind>('type');
 const mode = ref<ModalData['mode']>('create');
 const loadError = ref(false);
-const emptyOptions = ref(false);
+const emptyOptions = ref('');
 const recordID = ref<DictApi.ID>();
-const defaultTypeCode = ref<string>();
 const modalTitle = computed(
   () =>
     `${mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '详情'} · ${kind.value === 'type' ? '字典类型' : '字典项'} · ${title}`,
@@ -63,14 +63,17 @@ const [Form, formApi] = useVbenForm({
   commonConfig: { componentProps: { class: 'w-full' } },
 });
 
-async function loadOptions(): Promise<{
-  valueTypes: SelectOption[];
-  tones: SelectOption[];
-  types: SelectOption[];
+async function loadOptions(item?: DictApi.ItemRow): Promise<{
+  valueTypes: DictSelectOption[];
+  tones: DictSelectOption[];
+  types: DictSelectOption[];
 }> {
   // 一个批量接口取多个字典类型，同时读取字典类型列表作为「所属类型」下拉。
   const [batch, typePage] = await Promise.all([
-    loadDictSelectOptions([...optionCodes]),
+    loadDictSelectOptions(
+      [...optionCodes],
+      item ? { 'sys.dict.value_type': item.valueType, 'sys.dict.tone': item.tone } : {},
+    ),
     getDictTypeList({ page: 1, pageSize: 100 }),
   ]);
   return {
@@ -91,42 +94,51 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
     kind.value = data?.kind ?? 'type';
     mode.value = data?.mode ?? 'create';
     recordID.value = data?.id;
-    defaultTypeCode.value = data?.typeCode;
     record.value = undefined;
     loadError.value = false;
-    emptyOptions.value = false;
+    emptyOptions.value = '';
     modalApi.setState({ loading: true, confirmDisabled: true });
     try {
-      // 详情模式不渲染编辑表单，无需加载选项。
-      if (mode.value !== 'detail') {
-        const options = await loadOptions();
-        if (sequence !== requestSequence) return;
-        emptyOptions.value =
-          options.valueTypes.length === 0 || options.types.length === 0;
-        const schema =
-          kind.value === 'type'
-            ? getTypeFormSchema(mode.value === 'edit')
-            : getItemFormSchema(
-                mode.value === 'edit',
-                options.valueTypes,
-                options.tones,
-                options.types,
-              );
-        formApi.setState({ schema });
-        await formApi.reset();
-      }
-      if (sequence !== requestSequence) return;
+      let result: DictApi.ItemRow | DictApi.TypeRow | undefined;
       if (mode.value !== 'create') {
         if (recordID.value === undefined) throw new Error('缺少记录 ID');
-        const result =
-          kind.value === 'type'
-            ? await getDictType(recordID.value)
-            : await getDictItem(recordID.value);
+        result = kind.value === 'type'
+          ? await getDictType(recordID.value)
+          : await getDictItem(recordID.value);
         if (sequence !== requestSequence) return;
-        record.value = result as unknown as Record<string, unknown>;
-        if (mode.value === 'edit') await formApi.setValues(result);
-      } else if (kind.value === 'item' && defaultTypeCode.value) {
-        await formApi.setValues({ typeCode: defaultTypeCode.value });
+        record.value = { ...result };
+        if (mode.value === 'detail') return;
+      }
+
+      // 类型维护不依赖任何成员。成员编辑保留当前值，即使已停用最后一个值类型。
+      const isEdit = mode.value === 'edit';
+      if (kind.value === 'type') {
+        formApi.setState({ schema: getTypeFormSchema(isEdit) });
+        await formApi.reset();
+        if (sequence !== requestSequence) return;
+        await formApi.setValues(result ?? { enabled: true });
+      } else {
+        const options = await loadOptions(result && 'itemKey' in result ? result : undefined);
+        if (sequence !== requestSequence) return;
+        if (!isEdit && options.valueTypes.length === 0) {
+          emptyOptions.value = '请先在字典项中启用“字典值类型”的成员';
+          return;
+        }
+        if (options.types.length === 0) {
+          emptyOptions.value = '请先新增字典类型';
+          return;
+        }
+        formApi.setState({
+          schema: getItemFormSchema(isEdit, options.valueTypes, options.tones, options.types),
+        });
+        await formApi.reset();
+        if (sequence !== requestSequence) return;
+        await formApi.setValues(result ?? {
+          enabled: true,
+          sort: 0,
+          typeCode: data?.typeCode,
+          valueType: options.valueTypes[0]?.value,
+        });
       }
       if (sequence === requestSequence)
         modalApi.setState({ confirmDisabled: false });
@@ -196,7 +208,7 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
     <ElAlert v-if="loadError" title="加载失败，请关闭后重试" type="error" :closable="false" />
     <ElAlert
       v-else-if="emptyOptions"
-      title="字典选项为空或字典类型未初始化，请先在字典管理中配置系统字典"
+      :title="emptyOptions"
       type="warning"
       :closable="false"
     />
@@ -207,7 +219,7 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
     </ElDescriptions>
     <template v-else>
       <ElAlert
-        v-if="mode === 'edit'"
+        v-if="mode === 'edit' && kind === 'item'"
         class="mb-4"
         title="稳定标识创建后不可修改；已启用的存储值需先停用再新增完成迁移。"
         type="info"

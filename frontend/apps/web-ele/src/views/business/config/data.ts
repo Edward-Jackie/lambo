@@ -43,11 +43,12 @@ const displayText: Record<string, string> = {
 
 export function fieldText(name: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
-  if (name === 'value' || name === 'defaultValue') {
-    return String(value);
-  }
-  if (typeof value === 'string' && displayText[value]) {
-    return displayText[value];
+  if (
+    (name === 'valueType' || name === 'kind') &&
+    typeof value === 'string' &&
+    Object.hasOwn(displayText, value)
+  ) {
+    return displayText[value] ?? value;
   }
   return String(value);
 }
@@ -70,7 +71,11 @@ export function getFormSchema(
         disabled: isEdit,
         class: 'w-full',
       },
-      rules: z.string().trim().min(1, '请输入参数键').max(128),
+      rules: z
+        .string({ error: '请输入参数键' })
+        .trim()
+        .min(1, '请输入参数键')
+        .max(128),
     },
     {
       fieldName: 'value',
@@ -93,7 +98,10 @@ export function getFormSchema(
       component: 'Select',
       defaultValue: valueTypeOptions[0]?.value,
       componentProps: { options: valueTypeOptions, class: 'w-full' },
-      rules: z.string().trim().min(1, '请选择值类型'),
+      rules: z
+        .string({ error: '请选择值类型' })
+        .trim()
+        .min(1, '请选择值类型'),
     },
     {
       fieldName: 'kind',
@@ -102,7 +110,10 @@ export function getFormSchema(
       defaultValue: kindOptions[0]?.value,
       componentProps: { options: kindOptions, class: 'w-full' },
       help: '系统参数仅后端维护；运行密钥（DSN、密码、JWT 等）不会被下发到前端',
-      rules: z.string().trim().min(1, '请选择种类'),
+      rules: z
+        .string({ error: '请选择种类' })
+        .trim()
+        .min(1, '请选择种类'),
     },
     {
       fieldName: 'remark',

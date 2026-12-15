@@ -8,8 +8,8 @@ import { useVbenModal } from '@vben/common-ui';
 import { ElAlert, ElDescriptions, ElDescriptionsItem, ElMessage } from 'element-plus';
 
 import { useVbenForm } from '#/adapter/form';
-import { loadDictSelectOptions } from '#/api/business/dict';
 import { createConfig, getConfig, updateConfig } from '#/api/business/config';
+import { loadDictSelectOptions } from '#/api/business/dict';
 
 import { fields, fieldText, getFormSchema, optionCodes, title } from './data';
 
@@ -55,8 +55,18 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
         const kindOptions = batch['sys.config.kind'] ?? [];
         const valueTypeOptions = batch['sys.config.value_type'] ?? [];
         emptyOptions.value = kindOptions.length === 0 || valueTypeOptions.length === 0;
-        formApi.setState({ schema: getFormSchema(mode.value === 'edit', kindOptions, valueTypeOptions) });
+        if (emptyOptions.value) return;
+        formApi.setState({
+          schema: getFormSchema(mode.value === 'edit', kindOptions, valueTypeOptions),
+        });
         await formApi.reset();
+        if (sequence !== requestSequence) return;
+        if (mode.value === 'create') {
+          await formApi.setValues({
+            kind: kindOptions[0]?.value,
+            valueType: valueTypeOptions[0]?.value,
+          });
+        }
       }
       if (sequence !== requestSequence) return;
       if (mode.value !== 'create') {

@@ -54,8 +54,15 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
         const categoryOptions = batch['sys.audit.category'] ?? [];
         const resultOptions = batch['sys.audit.result'] ?? [];
         emptyOptions.value = categoryOptions.length === 0 || resultOptions.length === 0;
+        if (emptyOptions.value) return;
         formApi.setState({ schema: getFormSchema(categoryOptions, resultOptions) });
         await formApi.reset();
+        if (sequence !== requestSequence) return;
+        await formApi.setValues({
+          category: categoryOptions[0]?.value,
+          durationMs: 0,
+          result: resultOptions[0]?.value,
+        });
       } else {
         if (recordID.value === undefined) throw new Error('缺少记录 ID');
         const result = await getAuditLog(recordID.value);

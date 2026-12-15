@@ -1,6 +1,6 @@
 import type { VbenFormSchema } from '#/adapter/form';
 import type { VxeTableGridOptions } from '#/adapter/vxe-table';
-import type { DictApi } from '#/api/business/dict';
+import type { DictApi, DictSelectOption } from '#/api/business/dict';
 
 import { z } from '#/adapter/form';
 import { dictOptionsApi } from '#/api/business/dict';
@@ -19,12 +19,7 @@ export const optionCodes = [
   'sys.dict.tone',
 ] as const;
 
-export interface SelectOption {
-  label: string;
-  value: string;
-}
-
-export type DictKind = 'type' | 'item';
+export type DictKind = 'item' | 'type';
 
 export const typeFields = [
   { name: 'code', label: '类型编码' },
@@ -50,13 +45,7 @@ const displayText: Record<string, string> = {
   string: '字符串',
   number: '数字',
   boolean: '布尔',
-  json: 'JSON',
-  system: '系统参数',
-  public: '可下发前端参数',
-  login: '登录日志',
-  operation: '操作日志',
   success: '成功',
-  failure: '失败',
   warning: '警告',
   danger: '危险',
   info: '信息',
@@ -67,8 +56,12 @@ export function fieldText(name: string, value: unknown): string {
   if (name === 'enabled' && typeof value === 'boolean') {
     return value ? '启用' : '停用';
   }
-  if (typeof value === 'string' && displayText[value]) {
-    return displayText[value];
+  if (
+    (name === 'valueType' || name === 'tone') &&
+    typeof value === 'string' &&
+    Object.hasOwn(displayText, value)
+  ) {
+    return displayText[value] ?? value;
   }
   return String(value);
 }
@@ -87,7 +80,11 @@ export function getTypeFormSchema(isEdit: boolean): VbenFormSchema[] {
         disabled: isEdit,
         class: 'w-full',
       },
-      rules: z.string().trim().min(1, '请输入类型编码').max(64),
+      rules: z
+        .string({ error: '请输入类型编码' })
+        .trim()
+        .min(1, '请输入类型编码')
+        .max(64),
     },
     {
       fieldName: 'name',
@@ -95,7 +92,11 @@ export function getTypeFormSchema(isEdit: boolean): VbenFormSchema[] {
       component: 'Input',
       defaultValue: '',
       componentProps: { maxlength: 64, showWordLimit: true, class: 'w-full' },
-      rules: z.string().trim().min(1, '请输入类型名称').max(64),
+      rules: z
+        .string({ error: '请输入类型名称' })
+        .trim()
+        .min(1, '请输入类型名称')
+        .max(64),
     },
     {
       fieldName: 'enabled',
@@ -125,9 +126,9 @@ export function getTypeFormSchema(isEdit: boolean): VbenFormSchema[] {
 // getItemFormSchema 字典项表单；valueType/tone/typeCode 选项由后端批量接口注入。
 export function getItemFormSchema(
   isEdit: boolean,
-  valueTypeOptions: SelectOption[],
-  toneOptions: SelectOption[],
-  typeOptions: SelectOption[],
+  valueTypeOptions: DictSelectOption[],
+  toneOptions: DictSelectOption[],
+  typeOptions: DictSelectOption[],
 ): VbenFormSchema[] {
   return [
     {
@@ -141,7 +142,10 @@ export function getItemFormSchema(
         disabled: isEdit,
         class: 'w-full',
       },
-      rules: z.string().trim().min(1, '请选择所属类型'),
+      rules: z
+        .string({ error: '请选择所属类型' })
+        .trim()
+        .min(1, '请选择所属类型'),
     },
     {
       fieldName: 'itemKey',
@@ -154,7 +158,11 @@ export function getItemFormSchema(
         disabled: isEdit,
         class: 'w-full',
       },
-      rules: z.string().trim().min(1, '请输入稳定标识').max(64),
+      rules: z
+        .string({ error: '请输入稳定标识' })
+        .trim()
+        .min(1, '请输入稳定标识')
+        .max(64),
     },
     {
       fieldName: 'value',
@@ -167,7 +175,10 @@ export function getItemFormSchema(
         disabled: isEdit,
         class: 'w-full',
       },
-      rules: z.string().min(1, '请输入存储值').max(128),
+      rules: z
+        .string({ error: '请输入存储值' })
+        .min(1, '请输入存储值')
+        .max(128),
     },
     {
       fieldName: 'label',
@@ -175,7 +186,11 @@ export function getItemFormSchema(
       component: 'Input',
       defaultValue: '',
       componentProps: { maxlength: 128, showWordLimit: true, class: 'w-full' },
-      rules: z.string().trim().min(1, '请输入显示名称').max(128),
+      rules: z
+        .string({ error: '请输入显示名称' })
+        .trim()
+        .min(1, '请输入显示名称')
+        .max(128),
     },
     {
       fieldName: 'valueType',
@@ -183,7 +198,10 @@ export function getItemFormSchema(
       component: 'Select',
       defaultValue: valueTypeOptions[0]?.value,
       componentProps: { options: valueTypeOptions, class: 'w-full' },
-      rules: z.string().trim().min(1, '请选择值类型'),
+      rules: z
+        .string({ error: '请选择值类型' })
+        .trim()
+        .min(1, '请选择值类型'),
     },
     {
       fieldName: 'tone',
@@ -203,7 +221,7 @@ export function getItemFormSchema(
       component: 'InputNumber',
       defaultValue: 0,
       componentProps: { class: 'w-full' },
-      rules: z.number().finite(),
+      rules: z.number({ error: '请输入排序' }).finite(),
     },
     {
       fieldName: 'enabled',
