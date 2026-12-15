@@ -155,21 +155,31 @@ func renderFiles(kind string, data templateData) ([]outputFile, error) {
 	return files, nil
 }
 
-// publishFiles 先检查整批产物，再以独占创建写入；冲突不会覆盖，写入失败撤销本批新文件。
-func publishFiles(root string, files []outputFile, preview, check bool, out io.Writer) error {
-	pending := []outputFile{}
+const (
+	newFile      = "新增"
+	sameFile     = "一致"
+	conflictFile = "冲突"
+)
+
+// 生成器和本地配置器共享同一套判断，不以页面传来的状态决定写入。
+func inspectFiles(root string, files []outputFile, check bool, report func(outputFile, string, []byte)) ([]outputFile, error) {
+	var pending []outputFile
 	var problems []error
 	for _, file := range files {
 		if err := safePath(root, file.Path); err != nil {
-			return err
+			return nil, err
 		}
-		existing, err := os.ReadFile(filepath.Join(root, file.Path))
-		state := "新增"
+		path := filepath.Join(root, file.Path)
+		if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("目标不是普通文件 %s", file.Path)
+		}
+		existing, err := os.ReadFile(path)
+		state := newFile
 		switch {
 		case err == nil && bytes.Equal(existing, file.Data):
-			state = "一致"
+			state = sameFile
 		case err == nil:
-			state = "冲突（保留原文件）"
+			state = conflictFile
 			problems = append(problems, fmt.Errorf("%s 已有不同内容，请手动合并或调整名称", file.Path))
 		case os.IsNotExist(err):
 			pending = append(pending, file)
@@ -177,25 +187,38 @@ func publishFiles(root string, files []outputFile, preview, check bool, out io.W
 				problems = append(problems, fmt.Errorf("缺少生成文件 %s", file.Path))
 			}
 		default:
-			return fmt.Errorf("读取目标 %s：%w", file.Path, err)
+			return nil, fmt.Errorf("读取目标 %s：%w", file.Path, err)
+		}
+		report(file, state, existing)
+	}
+	return pending, errors.Join(problems...)
+}
+
+func publishFiles(root string, files []outputFile, preview, check bool, out io.Writer) error {
+	pending, err := inspectFiles(root, files, check, func(file outputFile, state string, _ []byte) {
+		if state == conflictFile {
+			state += "（保留原文件）"
 		}
 		fmt.Fprintf(out, "%s %s\n", state, file.Path)
 		if preview {
 			fmt.Fprintf(out, "--- %s ---\n%s\n", file.Path, file.Data)
 		}
+	})
+	if err != nil || preview || check {
+		return err
 	}
-	if len(problems) > 0 {
-		return errors.Join(problems...)
-	}
-	if preview || check {
-		return nil
-	}
+	return writeNewFiles(root, pending)
+}
+
+// 仅以独占创建写入，任一文件失败时撤销本批新建的文件。
+func writeNewFiles(root string, pending []outputFile) (err error) {
 	created := []string{}
-	success := false
 	defer func() {
-		if !success {
+		if err != nil {
 			for _, path := range created {
-				_ = os.Remove(path)
+				if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
+					err = errors.Join(err, fmt.Errorf("撤销新文件 %s：%w", path, removeErr))
+				}
 			}
 		}
 	}()
@@ -222,7 +245,6 @@ func publishFiles(root string, files []outputFile, preview, check bool, out io.W
 			return fmt.Errorf("写入 %s：%w", file.Path, err)
 		}
 	}
-	success = true
 	return nil
 }
 

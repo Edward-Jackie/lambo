@@ -10,11 +10,29 @@ import (
 	"strings"
 )
 
-const apiPathPrefix = "API 路径 "
+const (
+	apiPathPrefix    = "API 路径 "
+	permissionPrefix = "权限码 "
+)
 
-// checkGoConflicts 检查包级名称和生成路由，避免 DTO 与其他业务模块发生冲突。
+// Go 标识按包检查，路由和权限在整个服务内唯一。
+func declarationKey(dir, name string) string {
+	if strings.HasPrefix(name, apiPathPrefix) || strings.HasPrefix(name, permissionPrefix) {
+		return name
+	}
+	return dir + "/" + name
+}
+
+// 先核对同一批次的声明，再按目录扫描已存在的代码。每份源码只解析一次。
 func checkGoConflicts(root string, files []outputFile) error {
+	targets := make(map[string]string)
+	dirs := make(map[string]bool)
+	paths := make(map[string]bool)
 	for _, file := range files {
+		if paths[file.Path] {
+			return fmt.Errorf("批量生成目标路径重复：%s", file.Path)
+		}
+		paths[file.Path] = true
 		if filepath.Ext(file.Path) != ".go" {
 			continue
 		}
@@ -26,26 +44,35 @@ func checkGoConflicts(root string, files []outputFile) error {
 			return err
 		}
 		dir := filepath.Dir(file.Path)
-		dirs := []string{dir}
+		for name := range names {
+			key := declarationKey(dir, name)
+			if other, ok := targets[key]; ok {
+				return fmt.Errorf("%s 在 %s 与 %s 中重复", name, other, file.Path)
+			}
+			targets[key] = file.Path
+		}
+		dirs[dir] = true
 		if filepath.Base(dir) == "handler" {
 			for _, domain := range []string{"business", "system"} {
-				other := filepath.Join("backend", "internal", domain, "handler")
-				if other != dir {
-					dirs = append(dirs, other)
-				}
+				dirs[filepath.Join("backend", "internal", domain, "handler")] = true
+				dirs[filepath.Join("backend", "internal", domain, "model")] = true
 			}
-			dirs = append(dirs, filepath.Join("backend", "cmd", "server", "wire"), filepath.Join("backend", "internal", "platform", "httpserver"))
+			dirs[filepath.Join("backend", "cmd", "server", "wire")] = true
+			dirs[filepath.Join("backend", "internal", "platform", "httpserver")] = true
 		}
-		for _, current := range dirs {
-			if err := checkGoDir(root, current, file.Path, names, current == dir); err != nil {
-				return err
-			}
+	}
+	for dir := range dirs {
+		if err := checkGoDir(root, dir, targets, paths); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func checkGoDir(root, dir, target string, names map[string]bool, samePackage bool) error {
+func checkGoDir(root, dir string, targets map[string]string, paths map[string]bool) error {
+	if err := safePath(root, dir); err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(filepath.Join(root, dir))
 	if os.IsNotExist(err) {
 		return nil
@@ -55,8 +82,11 @@ func checkGoDir(root, dir, target string, names map[string]bool, samePackage boo
 	}
 	for _, entry := range entries {
 		path := filepath.Join(dir, entry.Name())
-		if entry.IsDir() || filepath.ToSlash(path) == target || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if entry.IsDir() || paths[filepath.ToSlash(path)] || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			continue
+		}
+		if !entry.Type().IsRegular() {
+			return fmt.Errorf("拒绝读取非普通文件 %s", path)
 		}
 		data, err := os.ReadFile(filepath.Join(root, path))
 		if err != nil {
@@ -67,7 +97,8 @@ func checkGoDir(root, dir, target string, names map[string]bool, samePackage boo
 			return err
 		}
 		for name := range existing {
-			if names[name] && (samePackage || strings.HasPrefix(name, apiPathPrefix)) {
+			target, found := targets[declarationKey(dir, name)]
+			if found {
 				return fmt.Errorf("%s 已由 %s 使用，拒绝生成 %s", name, path, target)
 			}
 		}
@@ -104,6 +135,9 @@ func goDeclarations(path string, data []byte) (map[string]bool, error) {
 								values[name.Name] = literal
 								if strings.HasSuffix(name.Name, "APIPath") {
 									names[apiPathPrefix+literal] = true
+								}
+								if strings.Contains(name.Name, "Permission") && strings.Contains(literal, ":") {
+									names[permissionPrefix+literal] = true
 								}
 							}
 						}

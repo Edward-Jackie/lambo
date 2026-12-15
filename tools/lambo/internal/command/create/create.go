@@ -58,27 +58,8 @@ func GenerateFromSpec(root, kind string, spec Spec, preview, check bool, out io.
 // generate 是生成器的公共入口，供 create 命令与蓝图链路复用。
 // 蓝图链路只传入已冻结契约派生的 Spec，不会绕过冻结校验。
 func generate(root, kind string, spec Spec, preview, check bool, out io.Writer) error {
-	if err := spec.validateScope(); err != nil {
-		return err
-	}
-	module, err := helper.ReadModulePath(filepath.Join(root, "backend"))
+	files, err := prepareFiles(root, kind, []Spec{spec})
 	if err != nil {
-		return err
-	}
-	data := templateData{Spec: spec, Module: module}
-	if kind == "frontend" || kind == "all" || kind == "page" {
-		if err := checkPageInputs(root, spec); err != nil {
-			return err
-		}
-		if err := checkRouteName(root, spec); err != nil {
-			return err
-		}
-	}
-	files, err := renderFiles(kind, data)
-	if err != nil {
-		return err
-	}
-	if err := checkGoConflicts(root, files); err != nil {
 		return err
 	}
 	if err := publishFiles(root, files, preview, check, out); err != nil {
@@ -86,14 +67,49 @@ func generate(root, kind string, spec Spec, preview, check bool, out io.Writer) 
 	}
 	if !preview && !check {
 		fmt.Fprintln(out, "生成完成。已有手写文件不会覆盖。")
-		if kind == "backend" || kind == "all" {
-			fmt.Fprintf(out, "后端：已生成到 backend/internal/%s/{model,repository,service,handler}；注入 GORM 数据库并迁移 model.%s；装配后调用 %sHandler.RegisterRoutes(router, authorize) 注册 CRUD 与权限检查。\n", spec.Domain, spec.StructName(), spec.LowerName())
-			fmt.Fprintf(out, "菜单注册：在 Wire 的 provideMenuCatalog 中加入 %sMenuRegistration()。\n", spec.StructName())
-		}
-		if kind == "frontend" || kind == "all" {
-			fmt.Fprintf(out, "前端路由：%s；接口契约：%s。\n", spec.MenuPage().Path, spec.API)
-			fmt.Fprintf(out, "菜单脚本：backend/internal/%s/seed/%s.sql；执行 lambo db seed %s 后菜单与按钮权限才写入数据库（否则接口 403、按钮全隐藏）。\n", spec.Domain, spec.SnakeName(), spec.Name)
-		}
+		printIntegration(out, kind, spec)
 	}
 	return nil
+}
+
+func printIntegration(out io.Writer, kind string, spec Spec) {
+	if kind == "backend" || kind == "all" {
+		fmt.Fprintf(out, "后端：已生成到 backend/internal/%s/{model,repository,service,handler}；注入 GORM 数据库并迁移 model.%s；装配后调用 %sHandler.RegisterRoutes(router, authorize) 注册 CRUD 与权限检查。\n", spec.Domain, spec.StructName(), spec.LowerName())
+		fmt.Fprintf(out, "菜单注册：在 Wire 的 provideMenuCatalog 中加入 %sMenuRegistration()。\n", spec.StructName())
+	}
+	if kind == "frontend" || kind == "all" {
+		fmt.Fprintf(out, "前端路由：%s；接口契约：%s。\n", spec.MenuPage().Path, spec.API)
+		fmt.Fprintf(out, "菜单脚本：backend/internal/%s/seed/%s.sql；执行 lambo db seed %s 后菜单与按钮权限才写入数据库（否则接口 403、按钮全隐藏）。\n", spec.Domain, spec.SnakeName(), spec.Name)
+	}
+}
+
+// 单个模块和批量生成先完成全量预检，所有产物交给同一次发布处理。
+func prepareFiles(root, kind string, specs []Spec) ([]outputFile, error) {
+	module, err := helper.ReadModulePath(filepath.Join(root, "backend"))
+	if err != nil {
+		return nil, err
+	}
+	var files []outputFile
+	for _, spec := range specs {
+		if err := spec.validateScope(); err != nil {
+			return nil, err
+		}
+		if kind == "frontend" || kind == "all" || kind == "page" {
+			if err := checkPageInputs(root, spec); err != nil {
+				return nil, err
+			}
+			if err := checkRouteName(root, spec); err != nil {
+				return nil, err
+			}
+		}
+		generated, err := renderFiles(kind, templateData{Spec: spec, Module: module})
+		if err != nil {
+			return nil, fmt.Errorf("生成模块 %s：%w", spec.Name, err)
+		}
+		files = append(files, generated...)
+	}
+	if err := checkGoConflicts(root, files); err != nil {
+		return nil, err
+	}
+	return files, nil
 }
