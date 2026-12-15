@@ -49,11 +49,36 @@ func (h *SystemUserHandler) RegisterRoutes(router gin.IRouter, authorize func(*g
 		}
 	}
 	router.GET(SystemUserAPIPath, require(SystemUserPermissionQuery), h.ListSystemUser)
+	router.GET(SystemUserAPIPath+"/org-options", func(ctx *gin.Context) {
+		var permission string
+		switch ctx.Query("usage") {
+		case "query":
+			permission = SystemUserPermissionQuery
+		case "create":
+			permission = SystemUserPermissionCreate
+		case "update":
+			permission = SystemUserPermissionUpdate
+		default:
+			ctx.Abort()
+			resp.HandleError(ctx, http.StatusBadRequest, 1, "请选择有效的归属选项用途", nil)
+			return
+		}
+		require(permission)(ctx)
+	}, h.UserOrgOptions)
 	router.GET(SystemUserAPIPath+"/:id", require(SystemUserPermissionQuery), h.GetSystemUser)
 	router.POST(SystemUserAPIPath, require(SystemUserPermissionCreate), h.CreateSystemUser)
 	router.PUT(SystemUserAPIPath+"/:id", require(SystemUserPermissionUpdate), h.UpdateSystemUser)
 	router.DELETE(SystemUserAPIPath+"/:id", require(SystemUserPermissionDelete), h.DeleteSystemUser)
 	return nil
+}
+
+func (h *SystemUserHandler) UserOrgOptions(ctx *gin.Context) {
+	options, err := h.systemUserService.UserOrgOptions(ctx.Request.Context())
+	if err != nil {
+		h.handleSystemUserError(ctx, err)
+		return
+	}
+	resp.HandleSuccess(ctx, options)
 }
 
 func (h *SystemUserHandler) ListSystemUser(ctx *gin.Context) {

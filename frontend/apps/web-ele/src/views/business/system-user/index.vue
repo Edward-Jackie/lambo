@@ -61,6 +61,8 @@ const [Grid, gridApi] = useBusinessGrid<SystemUserApi.Row>({
                 ? undefined
                 : (values.realName ?? undefined),
             enabled: values.enabled ?? undefined,
+            deptId: values.deptId ?? undefined,
+            postId: values.postId ?? undefined,
           }),
       },
     },

@@ -8,6 +8,10 @@ export namespace SystemUserApi {
     version: number;
     roleIds: number[];
     roleNames: string;
+    deptId: ID;
+    deptName: string;
+    postIds: ID[];
+    postNames: string;
     id: ID;
     // 登录账号
     username: string;
@@ -21,6 +25,8 @@ export namespace SystemUserApi {
 
   export interface Payload {
     roleIds: number[];
+    deptId?: ID;
+    postIds?: ID[];
     password?: string;
     username: string;
     realName: string;
@@ -31,9 +37,22 @@ export namespace SystemUserApi {
   export interface Query {
     page: number;
     pageSize: number;
+    deptId?: ID;
+    postId?: ID;
     username?: string;
     realName?: string;
     enabled?: boolean;
+  }
+
+  export interface OrgOption {
+    id: ID;
+    name: string;
+  }
+
+  export interface OrgOptions {
+    depts: OrgOption[];
+    posts: OrgOption[];
+    defaultDeptId?: ID;
   }
 
   export interface PageResult {
@@ -43,6 +62,12 @@ export namespace SystemUserApi {
 }
 
 const baseURL = '/api/system/users';
+
+export function getUserOrgOptions(usage: 'create' | 'query' | 'update') {
+  return requestClient.get<SystemUserApi.OrgOptions>(`${baseURL}/org-options`, {
+    params: { usage },
+  });
+}
 
 export function getSystemUserList(params: SystemUserApi.Query) {
   return requestClient.get<SystemUserApi.PageResult>(baseURL, { params });

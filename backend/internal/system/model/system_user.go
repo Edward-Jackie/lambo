@@ -61,7 +61,7 @@ type SystemUser struct {
 func (m *SystemUser) TableName() string { return "lambo_accounts" }
 
 // SystemUserPayload 仅接收可编辑字段；指针区分缺省与合法零值。
-// DeptID 缺省时 repository 保持原值不覆盖；PostIDs 缺省时按空列表替换岗位关联。
+// 编辑时缺省的 DeptID、PostIDs 保留原值，显式的 0、空数组分别清空部门和岗位。
 type SystemUserPayload struct {
 	Version  uint64   `json:"version"`
 	RoleIDs  []uint64 `json:"roleIds"`
@@ -77,11 +77,24 @@ type SystemUserPayload struct {
 type SystemUserQuery struct {
 	RoleID   *uint64 `form:"roleId"`
 	DeptID   *uint64 `form:"deptId"`
+	PostID   *uint64 `form:"postId"`
 	Page     int     `form:"page"`
 	PageSize int     `form:"pageSize"`
 	Username *string `form:"username"`
 	RealName *string `form:"realName"`
 	Enabled  *bool   `form:"enabled"`
+}
+
+// 用户管理只需要可选归属的标识与名称，不返回组织管理中的其他字段。
+type UserOrgOption struct {
+	ID   uint64 `json:"id"`
+	Name string `json:"name"`
+}
+
+type UserOrgOptions struct {
+	Depts         []UserOrgOption `json:"depts"`
+	Posts         []UserOrgOption `json:"posts"`
+	DefaultDeptID *uint64         `json:"defaultDeptId,omitempty"`
 }
 
 type SystemUserPage struct {
@@ -175,6 +188,9 @@ func (p *SystemUserQuery) Validate() error {
 	}
 	if err := pagination.Validate(p.Page, p.PageSize, ErrSystemUserInvalid); err != nil {
 		return err
+	}
+	if p.PostID != nil && (*p.PostID == 0 || *p.PostID > 9007199254740991) {
+		return invalid("岗位 ID 无效")
 	}
 	if p.Username != nil {
 

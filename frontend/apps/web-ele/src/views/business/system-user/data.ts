@@ -5,6 +5,7 @@ import type { ManagementOptions } from '#/api/business/management';
 import type { SystemUserApi } from '#/api/business/system-user';
 
 import { newPasswordProps, newPasswordRule, z } from '#/adapter/form';
+import { getUserOrgOptions } from '#/api/business/system-user';
 
 export const title = '用户管理';
 export const permissions = {
@@ -17,6 +18,9 @@ export const permissions = {
 export const fields = [
   { name: 'username', label: '登录账号' },
   { name: 'realName', label: '姓名' },
+  { name: 'roleNames', label: '所属角色' },
+  { name: 'deptName', label: '所属部门' },
+  { name: 'postNames', label: '所属岗位' },
   { name: 'enabled', label: '状态' },
   { name: 'remark', label: '备注' },
 ] as const;
@@ -32,6 +36,7 @@ const options: Record<
 };
 
 export function fieldText(name: string, value: unknown) {
+  if (name === 'deptName' && value === '') return '未分配';
   if (value === null || value === undefined || value === '') return '—';
   const option = options[name]?.find((item) => item.value === value);
   return option?.label ?? String(value);
@@ -69,10 +74,40 @@ function roleOptions(options: ManagementOptions, userId?: SystemUserApi.ID) {
   }));
 }
 
+function orgOptions(items: SystemUserApi.OrgOption[]) {
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { name } of items) {
+    if (names.has(name)) duplicates.add(name);
+    names.add(name);
+  }
+  return items.map(({ id, name }) => ({
+    label: duplicates.has(name) ? `${name}（#${id}）` : name,
+    value: id,
+  }));
+}
+
 export function getFormSchema(
   management: ManagementOptions,
-  userId?: SystemUserApi.ID,
+  org: SystemUserApi.OrgOptions,
+  user?: SystemUserApi.Row,
 ): VbenFormSchema<SystemUserApi.Payload>[] {
+  const userId = user?.id;
+  const depts = orgOptions(org.depts);
+  const posts = orgOptions(org.posts);
+  // 已停用或当前无权分配的旧归属继续回显，未修改时保留原关联。
+  if (user && !depts.some((option) => option.value === user.deptId)) {
+    depts.push({
+      label:
+        user.deptName || (user.deptId ? `原部门 #${user.deptId}` : '未分配'),
+      value: user.deptId,
+    });
+  }
+  user?.postIds.forEach((id) => {
+    if (!posts.some((option) => option.value === id)) {
+      posts.push({ label: `已停用岗位 #${id}`, value: id });
+    }
+  });
   const schema: VbenFormSchema<SystemUserApi.Payload>[] = [
     {
       fieldName: 'username',
@@ -135,6 +170,34 @@ export function getFormSchema(
       rules: z.array(z.number()).optional(),
     },
     {
+      fieldName: 'deptId',
+      label: '所属部门',
+      component: 'Select',
+      defaultValue: user?.deptId ?? org.defaultDeptId,
+      componentProps: {
+        clearable: false,
+        disabled: org.depts.length === 0,
+        filterable: true,
+        options: depts,
+        placeholder: '请选择所属部门',
+      },
+      rules: z.number({ error: '请选择所属部门' }),
+    },
+    {
+      fieldName: 'postIds',
+      label: '所属岗位',
+      component: 'Select',
+      defaultValue: [],
+      componentProps: {
+        clearable: true,
+        multiple: true,
+        filterable: true,
+        options: posts,
+        placeholder: '请选择岗位，可多选',
+      },
+      rules: z.array(z.number()).max(100, '岗位最多 100 个').optional(),
+    },
+    {
       fieldName: 'enabled',
       label: '状态',
       component: 'Select',
@@ -170,6 +233,14 @@ export function getFormSchema(
 }
 
 export function getSearchSchema(): VbenFormSchema[] {
+  // 两个筛选框同时挂载时共用一次请求，不跨页面或账号缓存。
+  let pending: Promise<SystemUserApi.OrgOptions> | undefined;
+  const load = async (key: 'depts' | 'posts') => {
+    pending ??= getUserOrgOptions('query').finally(() => {
+      pending = undefined;
+    });
+    return orgOptions((await pending)[key]);
+  };
   return [
     {
       fieldName: 'username',
@@ -189,6 +260,27 @@ export function getSearchSchema(): VbenFormSchema[] {
       component: 'Select',
       componentProps: { clearable: true, options: options.enabled },
     },
+    {
+      fieldName: 'deptId',
+      label: '所属部门',
+      component: 'ApiSelect',
+      componentProps: {
+        api: () => load('depts'),
+        clearable: true,
+        filterable: true,
+        placeholder: '含下级部门',
+      },
+    },
+    {
+      fieldName: 'postId',
+      label: '所属岗位',
+      component: 'ApiSelect',
+      componentProps: {
+        api: () => load('posts'),
+        clearable: true,
+        filterable: true,
+      },
+    },
   ];
 }
 
@@ -203,6 +295,18 @@ export const columns: VxeTableGridOptions<SystemUserApi.Row>['columns'] = [
     formatter: ({ cellValue }) => fieldText('enabled', cellValue),
   },
   { field: 'roleNames', title: '所属角色', minWidth: 180 },
+  {
+    field: 'deptName',
+    title: '所属部门',
+    minWidth: 140,
+    formatter: ({ cellValue }) => fieldText('deptName', cellValue),
+  },
+  {
+    field: 'postNames',
+    title: '所属岗位',
+    minWidth: 140,
+    formatter: ({ cellValue }) => fieldText('postNames', cellValue),
+  },
   { field: 'remark', title: '备注', minWidth: 140 },
   { title: '操作', width: 240, fixed: 'right', slots: { default: 'actions' } },
 ];

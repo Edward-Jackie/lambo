@@ -10,12 +10,17 @@ import (
 )
 
 type SystemUserService interface {
+	UserOrgOptions(ctx context.Context) (*model.UserOrgOptions, error)
 	ListSystemUser(ctx context.Context, query model.SystemUserQuery) (*model.SystemUserPage, error)
 	GetSystemUser(ctx context.Context, id uint64) (*model.SystemUser, error)
 	CreateSystemUser(ctx context.Context, payload model.SystemUserPayload) (*model.SystemUser, error)
 	UpdateSystemUser(ctx context.Context, id uint64, payload model.SystemUserPayload) (*model.SystemUser, error)
 	DeleteSystemUser(ctx context.Context, id uint64) error
 	ResetSystemUserPassword(ctx context.Context, id uint64, password string) error
+}
+
+func (s *systemUserService) UserOrgOptions(ctx context.Context) (*model.UserOrgOptions, error) {
+	return s.systemUserRepository.UserOrgOptions(ctx)
 }
 
 type systemUserService struct {

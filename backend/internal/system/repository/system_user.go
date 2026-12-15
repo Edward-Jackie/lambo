@@ -13,6 +13,7 @@ import (
 )
 
 type SystemUserRepository interface {
+	UserOrgOptions(ctx context.Context) (*model.UserOrgOptions, error)
 	ListSystemUser(ctx context.Context, query model.SystemUserQuery) (*model.SystemUserPage, error)
 	GetSystemUser(ctx context.Context, id uint64) (*model.SystemUser, error)
 	CreateSystemUser(ctx context.Context, item *model.SystemUser) error
@@ -35,7 +36,12 @@ func (r *systemUserRepository) ListSystemUser(ctx context.Context, query model.S
 	if query.RoleID != nil {
 		db = db.Where("id IN (?)", r.db.Model(&model.AccountRole{}).Select("account_id").Where("role_id=?", *query.RoleID))
 	}
-	if query.DeptID != nil {
+	if query.PostID != nil {
+		db = db.Where("id IN (?)", r.db.WithContext(ctx).Model(&model.AccountPost{}).Select("account_id").Where("post_id=?", *query.PostID))
+	}
+	if query.DeptID != nil && *query.DeptID == 0 {
+		db = db.Where("dept_id = ?", 0)
+	} else if query.DeptID != nil {
 		// 按部门筛选含「本部门及以下」：祖先路径前缀匹配，参数全部绑定。
 		var ancestors []string
 		if err := r.db.WithContext(ctx).Table("system_dept").Where("id=?", *query.DeptID).Pluck("ancestors", &ancestors).Error; err != nil {
@@ -124,6 +130,9 @@ func checkAccountUnique(tx *gorm.DB, selfID uint64, username, realName string) e
 
 func (r *systemUserRepository) CreateSystemUser(ctx context.Context, item *model.SystemUser) error {
 	return r.iamWrite(ctx, func(tx *gorm.DB) error {
+		if err := checkUserDept(tx, ctx, item.DeptID); err != nil {
+			return err
+		}
 		if err := checkAccountUnique(tx, 0, item.Username, item.RealName); err != nil {
 			return err
 		}
@@ -170,7 +179,10 @@ func (r *systemUserRepository) UpdateSystemUser(ctx context.Context, id uint64, 
 			"enabled":   payload.Enabled,
 			"remark":    payload.Remark,
 		}
-		if payload.DeptID != nil {
+		if payload.DeptID != nil && *payload.DeptID != item.DeptID {
+			if err := checkUserDept(tx, ctx, *payload.DeptID); err != nil {
+				return err
+			}
 			values["dept_id"] = *payload.DeptID
 		}
 		if err := updateIAMVersion(tx, &item, id, payload.Version, values); err != nil {
