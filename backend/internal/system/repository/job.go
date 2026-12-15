@@ -30,7 +30,7 @@ func jobPage[T any](query *gorm.DB, q model.JobListQuery) (model.JobPage[T], err
 func (r *JobRepository) List(ctx context.Context, q model.JobListQuery) (model.JobPage[model.ScheduledJob], error) {
 	db := r.db.WithContext(ctx).Model(&model.ScheduledJob{})
 	if q.Name != "" {
-		db = db.Where("name LIKE ?", "%"+q.Name+"%")
+		db = db.Where("name LIKE ? ESCAPE '!'", "%"+p1EscapeLike(q.Name)+"%")
 	}
 	if q.Enabled != nil {
 		db = db.Where("enabled = ?", *q.Enabled)
