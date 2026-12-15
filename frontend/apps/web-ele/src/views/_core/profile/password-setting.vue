@@ -67,6 +67,9 @@ async function handleSubmit(values: Record<string, any>) {
 }
 </script>
 <template>
+  <p class="text-muted-foreground mb-4 max-w-lg text-sm">
+    改密后需重新登录。原密码设置者对该账号的转授权限制仍然保留。
+  </p>
   <ProfilePasswordSetting
     class="w-full max-w-lg"
     :form-schema="formSchema"

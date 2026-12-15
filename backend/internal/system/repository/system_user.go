@@ -19,7 +19,7 @@ type SystemUserRepository interface {
 	CreateSystemUser(ctx context.Context, item *model.SystemUser) error
 	UpdateSystemUser(ctx context.Context, id uint64, payload model.SystemUserPayload) (*model.SystemUser, error)
 	DeleteSystemUser(ctx context.Context, id uint64) error
-	ResetSystemUserPassword(ctx context.Context, id uint64, hash string) error
+	ResetSystemUserPassword(ctx context.Context, id uint64, hash string, matches func(string) bool) error
 }
 
 type systemUserRepository struct{ *Repository }
@@ -143,7 +143,7 @@ func (r *systemUserRepository) CreateSystemUser(ctx context.Context, item *model
 		if err := model.ValidateSystemUserID(item.ID); err != nil {
 			return err
 		}
-		if err := rememberCredential(tx, ctx, item.ID); err != nil {
+		if err := rememberCredential(tx, ctx, item.ID, true); err != nil {
 			return err
 		}
 		if err := setAccountRoles(tx, ctx, item.ID, item.RoleIDs); err != nil {
@@ -240,7 +240,7 @@ func (r *systemUserRepository) DeleteSystemUser(ctx context.Context, id uint64) 
 		return tx.Delete(&item).Error
 	})
 }
-func (r *systemUserRepository) ResetSystemUserPassword(ctx context.Context, id uint64, hash string) error {
+func (r *systemUserRepository) ResetSystemUserPassword(ctx context.Context, id uint64, hash string, matches func(string) bool) error {
 	return r.iamWrite(ctx, func(tx *gorm.DB) error {
 		var item model.SystemUser
 		if err := tx.First(&item, id).Error; err != nil {
@@ -253,10 +253,12 @@ func (r *systemUserRepository) ResetSystemUserPassword(ctx context.Context, id u
 		if err := userRolesAllowed(tx, ctx, id, ids, true); err != nil {
 			return err
 		}
+		// 密码摘要含随机盐，必须用锁内读出的原摘要判断密码是否真的改变。
+		changed := !matches(item.PasswordHash)
 		if err := tx.Model(&item).Update("password_hash", hash).Error; err != nil {
 			return err
 		}
-		if err := rememberCredential(tx, ctx, id); err != nil {
+		if err := rememberCredential(tx, ctx, id, changed); err != nil {
 			return err
 		}
 		return revokeAccount(tx, id)

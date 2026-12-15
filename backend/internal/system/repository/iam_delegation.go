@@ -144,7 +144,7 @@ func reachableDept(scopes []model.ScopeContext, s grantSubject) bool {
 }
 
 // 核验角色现有全部授权，包含停用菜单，防止后来启用时放大授权。
-// 转授委派资格和控制已知密码账号只接受执行授权，不能把委派权传给自己。
+// 转授委派资格和向受控账号授权只接受执行授权，不能把委派权传给自己。
 func checkRoleGrants(tx *gorm.DB, roleID uint64, subjects []grantSubject, executeOnly bool) error {
 	actor, err := grantActor(tx)
 	if err != nil {
@@ -283,20 +283,44 @@ func setDelegableMenus(tx *gorm.DB, roleID uint64, requested []uint64) error {
 	return nil
 }
 
-// 当前密码一旦由管理方设置，其管理来源随凭据留存。换密后仍保留经本账号已设置的其他账号来源。
-func rememberCredential(tx *gorm.DB, ctx context.Context, id uint64) error {
+// 只有独立管理方换成不同的密码，才能接管目标账号。本人、原管理方或双方有共同
+// 管理来源时保留原限制，且始终保留该账号对其他账号的管理关系。
+func rememberCredential(tx *gorm.DB, ctx context.Context, id uint64, changed bool) error {
 	actor := model.ActorID(ctx)
-	if actor != id {
+	if actor == id {
+		return nil
+	}
+	var links []model.AccountCredentialHolder
+	if err := tx.Where("account_id IN ?", []uint64{actor, id}).Find(&links).Error; err != nil {
+		return err
+	}
+	sources := map[uint64]bool{actor: true}
+	previous := map[uint64]bool{id: true}
+	for _, link := range links {
+		if link.AccountID == actor {
+			sources[link.HolderID] = true
+		} else {
+			previous[link.HolderID] = true
+		}
+	}
+	var rows []model.AccountCredentialHolder
+	independent := true
+	for holder := range sources {
+		if previous[holder] {
+			independent = false
+			continue
+		}
+		rows = append(rows, model.AccountCredentialHolder{AccountID: id, HolderID: holder})
+	}
+	if changed && independent && len(previous) > 1 {
 		if err := tx.Where("account_id=?", id).Delete(&model.AccountCredentialHolder{}).Error; err != nil {
 			return err
 		}
 	}
-	return tx.Exec(`INSERT INTO lambo_account_credential_holders(account_id,holder_id)
-		SELECT ?, sources.holder_id FROM (
-			SELECT ? AS holder_id UNION SELECT holder_id FROM lambo_account_credential_holders WHERE account_id=?
-		) sources
-		LEFT JOIN lambo_account_credential_holders existing ON existing.account_id=? AND existing.holder_id=sources.holder_id
-		WHERE existing.account_id IS NULL`, id, actor, actor, id).Error
+	if len(rows) == 0 {
+		return nil
+	}
+	return tx.CreateInBatches(&rows, 200).Error
 }
 
 func accountGains(tx *gorm.DB, prev, after *model.Account) error {

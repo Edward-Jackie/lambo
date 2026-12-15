@@ -7,6 +7,7 @@ import (
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
 	"github.com/Edward-Jackie/lambo/backend/internal/system/repository"
+	"github.com/Edward-Jackie/lambo/backend/pkg/helper/password"
 )
 
 type SystemUserService interface {
@@ -98,13 +99,15 @@ func (s *systemUserService) DeleteSystemUser(ctx context.Context, id uint64) err
 	return s.systemUserRepository.DeleteSystemUser(ctx, id)
 }
 
-func (s *systemUserService) ResetSystemUserPassword(ctx context.Context, id uint64, password string) error {
+func (s *systemUserService) ResetSystemUserPassword(ctx context.Context, id uint64, secret string) error {
 	if err := model.ValidateSystemUserID(id); err != nil {
 		return err
 	}
-	hash, err := hashAccountPassword(password)
+	hash, err := hashAccountPassword(secret)
 	if err != nil {
 		return err
 	}
-	return s.systemUserRepository.ResetSystemUserPassword(ctx, id, hash)
+	return s.systemUserRepository.ResetSystemUserPassword(ctx, id, hash, func(previous string) bool {
+		return password.Matches(previous, secret)
+	})
 }

@@ -51,6 +51,7 @@ const [Modal, modalApi] = useVbenModal<{ id: number; label: string }>({
     <ElAlert
       class="mb-4"
       title="新密码保存后，该用户的所有登录会话立即失效。"
+      description="重置后，你只能给该账号分配自己可执行的权限。仅当独立于原管理关系的管理员设置不同密码时，才会解除原管理方的转授权限制。"
       type="warning"
       :closable="false"
     />

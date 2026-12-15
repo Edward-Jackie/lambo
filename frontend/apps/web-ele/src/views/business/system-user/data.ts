@@ -48,10 +48,7 @@ export function userLabel(
   return `${user.realName}（${user.username}）`;
 }
 
-function roleOptions(options: ManagementOptions, userId?: SystemUserApi.ID) {
-  // 新增账号或由当前操作者设置密码的账号，只能分配操作者本人可执行的权限。
-  const controlled =
-    userId === undefined || options.controlledAccountIds?.includes(userId);
+function roleOptions(options: ManagementOptions, controlled: boolean) {
   const granted = new Set(options.grantedCodes);
   const assignable = controlled
     ? granted
@@ -93,6 +90,13 @@ export function getFormSchema(
   user?: SystemUserApi.Row,
 ): VbenFormSchema<SystemUserApi.Payload>[] {
   const userId = user?.id;
+  const controlled =
+    userId === undefined || management.controlledAccountIds.includes(userId);
+  const restricted =
+    controlled &&
+    management.grantableCodes.some(
+      (code) => !management.grantedCodes.includes(code),
+    );
   const depts = orgOptions(org.depts);
   const posts = orgOptions(org.posts);
   // 已停用或当前无权分配的旧归属继续回显，未修改时保留原关联。
@@ -165,11 +169,14 @@ export function getFormSchema(
       fieldName: 'roleIds',
       label: '所属角色',
       component: 'Select',
+      description: restricted
+        ? '给本人或由你管理密码的账号分配角色时，只能授予你自己可执行的权限。'
+        : undefined,
       defaultValue: [],
       componentProps: {
         multiple: true,
         filterable: true,
-        options: roleOptions(management, userId),
+        options: roleOptions(management, controlled),
       },
       rules: z.array(z.number()).optional(),
     },

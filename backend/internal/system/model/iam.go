@@ -145,7 +145,7 @@ type RoleDelegableMenu struct {
 
 func (RoleDelegableMenu) TableName() string { return "lambo_role_delegable_menus" }
 
-// AccountCredentialHolder 保留现行密码的管理来源，用于限制凭据托管账号的授权。
+// AccountCredentialHolder 记录限制转授权的密码管理来源，本人改密不解除该限制。
 type AccountCredentialHolder struct {
 	AccountID uint64 `gorm:"primaryKey;not null"`
 	HolderID  uint64 `gorm:"primaryKey;not null;index"`
