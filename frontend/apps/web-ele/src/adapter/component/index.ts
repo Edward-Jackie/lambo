@@ -35,6 +35,12 @@ import { $t } from '@vben/locales';
 
 import { ElNotification } from 'element-plus';
 
+import {
+  BusinessAttachment,
+  BusinessCheckbox,
+  BusinessEditor,
+} from './business-fields';
+
 type ElTreeSelectSchemaProps = InstanceType<typeof ElTreeSelectType>['$props'];
 type ElTimePickerSchemaProps = InstanceType<typeof ElTimePickerType>['$props'];
 
@@ -179,6 +185,9 @@ const withDefaultPlaceholder = (
 export type ComponentType =
   | 'ApiSelect'
   | 'ApiTreeSelect'
+  | 'BusinessAttachment'
+  | 'BusinessCheckbox'
+  | 'BusinessEditor'
   | 'Checkbox'
   | 'CheckboxGroup'
   | 'DatePicker'
@@ -201,6 +210,9 @@ export type ComponentType =
 export interface ComponentPropsMap {
   ApiSelect: ApiComponentSharedProps & SelectV2Props;
   ApiTreeSelect: ApiComponentSharedProps & ElTreeSelectSchemaProps;
+  BusinessAttachment: InstanceType<typeof BusinessAttachment>['$props'];
+  BusinessCheckbox: InstanceType<typeof BusinessCheckbox>['$props'];
+  BusinessEditor: InstanceType<typeof BusinessEditor>['$props'];
   Checkbox: CheckboxProps;
   CheckboxGroup: CheckboxGroupProps;
   DatePicker: DatePickerProps;
@@ -249,6 +261,9 @@ async function initComponentAdapter() {
         visibleEvent: 'onVisibleChange',
       },
     ),
+    BusinessAttachment,
+    BusinessCheckbox,
+    BusinessEditor,
     Checkbox: ElCheckbox,
     CheckboxGroup: (props, { attrs, slots }) => {
       let defaultSlot;
