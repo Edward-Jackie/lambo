@@ -7,7 +7,7 @@ import { ProfilePasswordSetting, z } from '@vben/common-ui';
 
 import { ElMessage } from 'element-plus';
 
-import { newPasswordRule } from '#/adapter/form';
+import { newPasswordProps, newPasswordRule } from '#/adapter/form';
 import { changePasswordApi } from '#/api/core/user';
 import { useAuthStore } from '#/store';
 
@@ -29,9 +29,7 @@ const formSchema = computed((): VbenFormSchema[] => {
       label: '新密码',
       rules: newPasswordRule,
       component: 'VbenInputPassword',
-      componentProps: {
-        placeholder: '请输入新密码',
-      },
+      componentProps: newPasswordProps,
     },
     {
       fieldName: 'confirmPassword',

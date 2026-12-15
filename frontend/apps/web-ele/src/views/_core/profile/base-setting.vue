@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
+
 import {
   ElAvatar,
   ElButton,
@@ -8,7 +9,12 @@ import {
   ElInput,
   ElMessage,
 } from 'element-plus';
-import { getUserInfoApi, saveProfileApi } from '#/api/core/user';
+
+import {
+  getAccountFieldError,
+  getUserInfoApi,
+  saveProfileApi,
+} from '#/api/core/user';
 import { useAuthStore } from '#/store';
 
 const form = reactive({
@@ -18,6 +24,7 @@ const form = reactive({
   avatar: '',
 });
 const account = ref('');
+const nameError = ref('');
 const roles = ref('');
 const ready = ref(false);
 const busy = ref(false);
@@ -81,11 +88,20 @@ async function selectAvatar(event: Event) {
 }
 async function save() {
   if (!ready.value || busy.value) return;
+  form.realName = form.realName.trim();
+  if (!form.realName) {
+    nameError.value = '请输入姓名';
+    return;
+  }
+  nameError.value = '';
   busy.value = true;
   try {
     await saveProfileApi({ ...form });
     await auth.fetchUserInfo();
     ElMessage.success('个人资料已保存');
+  } catch (error) {
+    const conflict = getAccountFieldError(error);
+    if (conflict?.field === 'realName') nameError.value = conflict.message;
   } finally {
     busy.value = false;
   }
@@ -98,40 +114,48 @@ async function save() {
     :disabled="busy || !ready"
     @submit.prevent="save"
   >
-    <ElFormItem label="账号"
-      ><ElInput :model-value="account" disabled
-    /></ElFormItem>
-    <ElFormItem label="角色"
-      ><ElInput :model-value="roles" disabled
-    /></ElFormItem>
-    <ElFormItem label="头像"
-      ><div class="flex flex-wrap items-center gap-3">
-        <ElAvatar :src="form.avatar" /><input
+    <ElFormItem label="登录账号">
+      <ElInput :model-value="account" disabled />
+    </ElFormItem>
+    <ElFormItem label="角色">
+      <ElInput :model-value="roles" disabled />
+    </ElFormItem>
+    <ElFormItem label="头像">
+      <div class="flex flex-wrap items-center gap-3">
+        <ElAvatar :src="form.avatar" />
+        <input
           aria-label="选择头像"
           type="file"
           :disabled="busy || !ready"
           accept="image/png,image/jpeg,image/webp"
           @change="selectAvatar"
-        /><ElButton v-if="form.avatar" link @click="form.avatar = ''"
-          >移除</ElButton
-        >
-      </div></ElFormItem
-    >
-    <ElFormItem label="姓名" required
-      ><ElInput v-model="form.realName" maxlength="64"
-    /></ElFormItem>
-    <ElFormItem label="邮箱"
-      ><ElInput v-model="form.email" type="email" maxlength="254"
-    /></ElFormItem>
-    <ElFormItem label="个人简介"
-      ><ElInput
+        />
+        <ElButton v-if="form.avatar" link @click="form.avatar = ''">
+          移除
+        </ElButton>
+      </div>
+    </ElFormItem>
+    <ElFormItem label="姓名" required :error="nameError">
+      <ElInput
+        v-model="form.realName"
+        maxlength="64"
+        placeholder="请输入姓名，不能重复"
+        @input="nameError = ''"
+      />
+    </ElFormItem>
+    <ElFormItem label="邮箱">
+      <ElInput v-model="form.email" type="email" maxlength="254" />
+    </ElFormItem>
+    <ElFormItem label="个人简介">
+      <ElInput
         v-model="form.introduction"
         type="textarea"
         maxlength="500"
         show-word-limit
-    /></ElFormItem>
-    <ElButton type="primary" native-type="submit" :loading="busy"
-      >保存资料</ElButton
-    >
+      />
+    </ElFormItem>
+    <ElButton type="primary" native-type="submit" :loading="busy">
+      保存资料
+    </ElButton>
   </ElForm>
 </template>

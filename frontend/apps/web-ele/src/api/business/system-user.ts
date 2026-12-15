@@ -8,7 +8,7 @@ export namespace SystemUserApi {
     roleIds: number[];
     roleNames: string;
     id: ID;
-    // 用户名
+    // 登录账号
     username: string;
     // 姓名
     realName: string;

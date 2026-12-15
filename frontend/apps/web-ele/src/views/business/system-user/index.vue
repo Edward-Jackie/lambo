@@ -14,7 +14,13 @@ import {
   getSystemUserList,
 } from '#/api/business/system-user';
 
-import { columns, getSearchSchema, permissions, title } from './data';
+import {
+  columns,
+  getSearchSchema,
+  permissions,
+  title,
+  userLabel,
+} from './data';
 import RecordForm from './form.vue';
 import PasswordForm from './password.vue';
 
@@ -70,7 +76,7 @@ async function onDelete(row: SystemUserApi.Row) {
   deleting.value.add(row.id);
   try {
     await ElMessageBox.confirm(
-      '删除后无法恢复，确定删除这条记录吗？',
+      `确定删除用户 ${userLabel(row)} 吗？删除后无法恢复。`,
       '确认删除',
       {
         confirmButtonText: '删除',
@@ -91,7 +97,8 @@ async function onDelete(row: SystemUserApi.Row) {
 
 <template>
   <Page auto-content-height>
-    <Modal @success="gridApi.query()" /><PasswordModal />
+    <Modal @success="gridApi.query()" />
+    <PasswordModal />
     <Grid :table-title="title">
       <template #toolbar-tools>
         <ElButton
@@ -108,32 +115,36 @@ async function onDelete(row: SystemUserApi.Row) {
           link
           type="primary"
           @click="openForm('detail', row)"
-          >详情</ElButton
         >
+          详情
+        </ElButton>
         <ElButton
           v-access:code="[permissions.update]"
           link
           type="primary"
           @click="openForm('edit', row)"
-          >编辑</ElButton
         >
+          编辑
+        </ElButton>
         <ElButton
           v-access:code="['system:user:password']"
           link
           type="primary"
           @click="
-            passwordApi.setData({ id: row.id, username: row.username }).open()
+            passwordApi.setData({ id: row.id, label: userLabel(row) }).open()
           "
-          >重置密码</ElButton
         >
+          重置密码
+        </ElButton>
         <ElButton
           v-access:code="[permissions.delete]"
           link
           type="danger"
           :loading="deleting.has(row.id)"
           @click="onDelete(row)"
-          >删除</ElButton
         >
+          删除
+        </ElButton>
       </template>
     </Grid>
   </Page>

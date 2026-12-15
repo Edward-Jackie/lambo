@@ -12,13 +12,14 @@ import {
   ElMessage,
 } from 'element-plus';
 
-import { newPasswordRule, useVbenForm, z } from '#/adapter/form';
+import { useVbenForm } from '#/adapter/form';
 import { getManagementOptions } from '#/api/business/management';
 import {
   createSystemUser,
   getSystemUser,
   updateSystemUser,
 } from '#/api/business/system-user';
+import { getAccountFieldError } from '#/api/core/user';
 
 import { fields, fieldText, getFormSchema, title } from './data';
 
@@ -33,16 +34,15 @@ const record = ref<SystemUserApi.Row>();
 const mode = ref<ModalData['mode']>('create');
 const loadError = ref(false);
 const recordID = ref<SystemUserApi.ID>();
-const modalTitle = computed(
-  () =>
-    `${mode.value === 'create' ? '新增' : mode.value === 'edit' ? '编辑' : '详情'} · ${title}`,
-);
+const titles = { create: '新增', detail: '详情', edit: '编辑' };
+const modalTitle = computed(() => `${titles[mode.value]} · ${title}`);
 let requestSequence = 0;
 let saving = false;
 
 const [Form, formApi] = useVbenForm<SystemUserApi.Payload>({
-  schema: getFormSchema(),
+  schema: [],
   showDefaultActions: false,
+  wrapperClass: 'gap-y-2',
   commonConfig: { componentProps: { class: 'w-full' } },
 });
 
@@ -61,52 +61,11 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
       if (mode.value !== 'detail') {
         const options = await getManagementOptions();
         if (sequence !== requestSequence) return;
-        const schema = getFormSchema();
-        const controlled =
-          mode.value === 'create' ||
-          (recordID.value !== undefined &&
-            options.controlledAccountIds?.includes(recordID.value));
-        const assignable = controlled
-          ? options.grantedCodes
-          : (options.grantableCodes ?? options.grantedCodes);
-        schema.push({
-          fieldName: 'roleIds',
-          label: '所属角色',
-          component: 'Select',
-          defaultValue: [],
-          componentProps: {
-            multiple: true,
-            filterable: true,
-            options: options.roles.map((role) => ({
-              label: role.name + (role.enabled ? '' : '（停用）'),
-              value: role.id,
-              disabled:
-                (role.delegableMenuIds ?? []).some((id) => {
-                  const code = options.menus.find(
-                    (item) => item.id === id,
-                  )?.permission;
-                  return !!code && !options.grantedCodes.includes(code);
-                }) ||
-                (role.menuIds ?? []).some((id) => {
-                  const menu = options.menus.find((item) => item.id === id);
-                  return (
-                    !!menu?.permission && !assignable.includes(menu.permission)
-                  );
-                }),
-            })),
-          },
-          rules: z.array(z.number()),
-        });
-        if (mode.value === 'create')
-          schema.push({
-            fieldName: 'password',
-            label: '初始密码',
-            component: 'VbenInputPassword',
-            componentProps: { autocomplete: 'new-password' },
-            rules: newPasswordRule,
-          });
-        formApi.setState({ schema });
+        formApi.setState({ schema: getFormSchema(options, recordID.value) });
         await formApi.reset();
+        if (mode.value === 'create') {
+          await formApi.setValues({ enabled: true, roleIds: [] });
+        }
       }
       if (sequence !== requestSequence) return;
       if (mode.value !== 'create') {
@@ -143,8 +102,8 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
       const payload: SystemUserApi.Payload = {
         roleIds: values.roleIds ?? [],
         ...(mode.value === 'create' ? { password: values.password } : {}),
-        username: values.username,
-        realName: values.realName,
+        username: values.username.trim(),
+        realName: values.realName.trim(),
         enabled: values.enabled,
         remark: values.remark === '' ? undefined : (values.remark ?? undefined),
       };
@@ -157,8 +116,11 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
       ElMessage.success('保存成功');
       modalApi.close();
       emit('success');
-    } catch {
-      // 请求客户端已显示错误，保留表单供用户修改或重试。
+    } catch (error) {
+      const conflict = getAccountFieldError(error);
+      if (conflict) {
+        await formApi.setFieldError(conflict.field, conflict.message);
+      }
     } finally {
       saving = false;
       modalApi.unlock();
@@ -187,16 +149,19 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
       >
         {{ fieldText(field.name, record?.[field.name]) }}
       </ElDescriptionsItem>
-      <ElDescriptionsItem label="所属角色">{{
-        record?.roleNames || '—'
-      }}</ElDescriptionsItem>
+      <ElDescriptionsItem label="所属角色">
+        {{ record?.roleNames || '—' }}
+      </ElDescriptionsItem>
     </ElDescriptions>
-    <template v-else
-      ><ElAlert
+    <template v-else>
+      <ElAlert
+        v-if="mode === 'edit'"
         class="mb-4"
-        title="修改用户信息或角色后，该用户需重新登录；停用将立即阻止访问。"
+        title="修改用户信息或角色后，该用户需重新登录。停用将立即阻止访问。"
         type="info"
-        :closable="false" /><Form
-    /></template>
+        :closable="false"
+      />
+      <Form />
+    </template>
   </Modal>
 </template>

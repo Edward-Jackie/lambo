@@ -5,10 +5,10 @@ import { useVbenModal } from '@vben/common-ui';
 
 import { ElAlert, ElMessage } from 'element-plus';
 
-import { newPasswordRule, useVbenForm } from '#/adapter/form';
+import { newPasswordProps, newPasswordRule, useVbenForm } from '#/adapter/form';
 import { resetUserPassword } from '#/api/business/management';
 
-const username = ref('');
+const accountLabel = ref('');
 const [Form, formApi] = useVbenForm<{ password: string }>({
   showDefaultActions: false,
   schema: [
@@ -16,15 +16,15 @@ const [Form, formApi] = useVbenForm<{ password: string }>({
       fieldName: 'password',
       label: '新密码',
       component: 'VbenInputPassword',
-      componentProps: { autocomplete: 'new-password' },
+      componentProps: newPasswordProps,
       rules: newPasswordRule,
     },
   ],
 });
-const [Modal, modalApi] = useVbenModal<{ id: number; username: string }>({
+const [Modal, modalApi] = useVbenModal<{ id: number; label: string }>({
   onOpenChange: async (open) => {
     if (open) {
-      username.value = modalApi.getData()?.username ?? '';
+      accountLabel.value = modalApi.getData()?.label ?? '';
       await formApi.reset();
     }
   },
@@ -32,9 +32,10 @@ const [Modal, modalApi] = useVbenModal<{ id: number; username: string }>({
     modalApi.lock();
     try {
       const { valid } = await formApi.validate();
-      if (!valid) return;
+      const target = modalApi.getData();
+      if (!valid || !target) return;
       const values = await formApi.getValues();
-      await resetUserPassword(modalApi.getData()!.id, values.password);
+      await resetUserPassword(target.id, values.password);
       ElMessage.success('密码已重置，该用户需重新登录');
       modalApi.close();
     } catch {
@@ -46,7 +47,7 @@ const [Modal, modalApi] = useVbenModal<{ id: number; username: string }>({
 });
 </script>
 <template>
-  <Modal :title="`重置密码 · ${username}`">
+  <Modal :title="`重置密码 · ${accountLabel}`">
     <ElAlert
       class="mb-4"
       title="新密码保存后，该用户的所有登录会话立即失效。"

@@ -128,7 +128,11 @@ function navigateTo(
 watch(
   () => ({
     enable: preferences.app.watermark,
-    content: preferences.app.watermarkContent,
+    content:
+      preferences.app.watermarkContent ||
+      (userStore.userInfo
+        ? `${userStore.userInfo.realName}（${userStore.userInfo.username}）`
+        : ''),
     isDark: isDark.value,
   }),
   async ({ enable, content, isDark: isDarkValue }) => {
@@ -151,9 +155,7 @@ watch(
           ],
           type: 'linear',
         },
-        content:
-          content ||
-          `${userStore.userInfo?.username} - ${userStore.userInfo?.realName}`,
+        content,
       });
     } else {
       destroyWatermark();
