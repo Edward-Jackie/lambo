@@ -14,9 +14,16 @@ var dryRun, checkOnly bool
 
 var CmdCreate = &cobra.Command{
 	Use: "create", Short: "生成后端分层组件或 Vben Element Plus 业务页面",
-	Example: "lambo create frontend category --schema tools/lambo/examples/category.json --dry-run",
-	Args:    cobra.NoArgs,
-	RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	Long: `生成后端分层组件、Vben 页面和菜单。使用 studio 可在本机配置字段、导出清单和预览生成结果。
+字段用 widget 选择 input、textarea、number、select、radio、checkbox、tree、date、datetime、image、file 或 editor。
+启用 search 后，queryType 可按类型配置 eq、ne、like、gt、gte、lt、lte 或日期区间 between。
+日期和日期时间使用字符串，区间查询传入字段名加 Start、End，包含两个边界。附件字段保存系统文件编号。
+完整模块带批量删除、Excel 模板、仅新增导入和筛选导出。导入及模板使用 import 权限，导出使用 export 权限，批删复用 delete 权限。`,
+	Example: `  lambo create studio
+  lambo create batch --schema modules.json --dry-run
+  lambo create all category --schema tools/lambo/examples/category.json --check`,
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 }
 
 func init() {

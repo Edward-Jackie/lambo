@@ -125,15 +125,20 @@ func Validate{{.StructName}}ID(id {{.IDGoType}}) error {
  {{end}}{{if .NoActive}}
  return invalid({{json (printf "%s没有可用选项" .Label)}})
  {{else if eq .Widget "checkbox"}}
+ // 表单、导入和直接提交均按选项顺序存储，等值查询不受勾选顺序影响。
+ options := []string{ {{range .Options}}{{json .Value}},{{end}} }
  seen := make(map[string]bool)
  for _, part := range strings.Split(*p.{{.GoName}}, ",") {
-  switch part {
-  case {{range $index, $option := .Options}}{{if $index}},{{end}}{{json $option.Value}}{{end}}:
-   if seen[part] {return invalid({{json (printf "%s不能重复选择" .Label)}})}
-   seen[part] = true
-  default: return invalid({{json (printf "请选择有效的%s" .Label)}})
-  }
+  if seen[part] {return invalid({{json (printf "%s不能重复选择" .Label)}})}
+  seen[part] = true
  }
+ selected := make([]string, 0, len(seen))
+ for _, option := range options {
+  if seen[option] { selected = append(selected, option) }
+ }
+ if len(selected)!=len(seen) { return invalid({{json (printf "请选择有效的%s" .Label)}}) }
+ normalized := strings.Join(selected, ",")
+ p.{{.GoName}} = &normalized
  {{else if .Options}}
  switch *p.{{.GoName}} {
  case {{range $index, $option := .Options}}{{if $index}},{{end}}{{json $option.Value}}{{end}}:

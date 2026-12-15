@@ -237,7 +237,10 @@ func (s Spec) UsesStringValidation() bool {
 		return true
 	}
 	for _, f := range s.Fields {
-		if f.Type == "string" && (f.Required || f.Widget == "checkbox") && (!f.ReadOnly || f.Search) {
+		if f.Type != "string" || !f.usesFieldValidation() {
+			continue
+		}
+		if f.Required || (f.Widget == "checkbox" && (f.Search || !f.Writable().NoActive())) {
 			return true
 		}
 	}
@@ -269,9 +272,14 @@ func (f Field) Writable() Field {
 
 func (f Field) NoActive() bool { return f.noActive }
 
+// 只读的日期区间单独验证两个边界，不会生成单字段的长度和必填校验。
+func (f Field) usesFieldValidation() bool {
+	return !f.ReadOnly || (f.Search && f.Operator() != "between")
+}
+
 func (s Spec) UsesStringLength() bool {
 	for _, f := range s.Fields {
-		if f.MaxLength > 0 && (!f.ReadOnly || f.Search) {
+		if f.MaxLength > 0 && f.usesFieldValidation() {
 			return true
 		}
 	}
