@@ -50,6 +50,10 @@ func activeMenus(items []model.SystemMenu, grants map[uint64]bool) []model.Syste
 }
 
 func loadAccess(db *gorm.DB, account *model.Account) error {
+	return loadMenuAccess(db, account, 0)
+}
+
+func loadMenuAccess(db *gorm.DB, account *model.Account, statusMenuID uint64) error {
 	account.Roles = make([]model.SystemRole, 0)
 	if err := db.Table("system_role").Select("system_role.*").Joins("JOIN lambo_account_roles ar ON ar.role_id=system_role.id").Where("ar.account_id=? AND system_role.enabled=?", account.ID, true).Order("system_role.id").Scan(&account.Roles).Error; err != nil {
 		return err
@@ -79,6 +83,15 @@ func loadAccess(db *gorm.DB, account *model.Account) error {
 	menus, err := allMenus(db)
 	if err != nil {
 		return err
+	}
+	if statusMenuID != 0 {
+		// 用目标节点启用时的原授权校验启停，角色及祖先菜单仍须有效。
+		for i := range menus {
+			if menus[i].ID == statusMenuID {
+				menus[i].Enabled = true
+				break
+			}
+		}
 	}
 	account.Menus = activeMenus(menus, grants)
 	codes := map[string]bool{}
@@ -112,12 +125,6 @@ func loadAccess(db *gorm.DB, account *model.Account) error {
 	for _, m := range account.Menus {
 		active[m.ID] = textValue(m.Permission)
 	}
-	account.ExecutionScopes = map[string][]model.ScopeContext{}
-	for _, row := range permissions {
-		if c := active[row.MenuID]; c != "" {
-			account.ExecutionScopes[c] = append(account.ExecutionScopes[c], roleScopes[row.RoleID])
-		}
-	}
 	// 委派不要求持有菜单执行权，但菜单及其完整祖先链必须有效。
 	all := map[uint64]bool{}
 	for _, m := range menus {
@@ -127,6 +134,29 @@ func loadAccess(db *gorm.DB, account *model.Account) error {
 	for _, m := range activeMenus(menus, all) {
 		enabled[m.ID] = textValue(m.Permission)
 	}
+	if statusMenuID != 0 {
+		// 角色全量校验还包含其它停用项。只补全仍未生效的权限码，
+		// 避免同码的停用菜单扩大本次操作可用的数据范围。
+		live := map[string]bool{}
+		for _, code := range enabled {
+			live[code] = true
+		}
+		for i, m := range menus {
+			menus[i].Enabled = true
+			if code := textValue(m.Permission); !live[code] {
+				enabled[m.ID] = code
+			}
+		}
+		for _, m := range activeMenus(menus, grants) {
+			active[m.ID] = enabled[m.ID]
+		}
+	}
+	account.ExecutionScopes = map[string][]model.ScopeContext{}
+	for _, row := range permissions {
+		if c := active[row.MenuID]; c != "" {
+			account.ExecutionScopes[c] = append(account.ExecutionScopes[c], roleScopes[row.RoleID])
+		}
+	}
 	account.DelegationScopes = map[string][]model.ScopeContext{}
 	for _, row := range delegations {
 		if c := enabled[row.MenuID]; c != "" {
@@ -134,6 +164,33 @@ func loadAccess(db *gorm.DB, account *model.Account) error {
 		}
 	}
 	return nil
+}
+
+func prepareMenuStatusScope(tx *gorm.DB, ctx context.Context, id uint64, statusOnly bool) error {
+	actor, err := grantActor(tx)
+	if err != nil {
+		return err
+	}
+	assigned := model.Account{ID: actor.ID}
+	if err := loadMenuAccess(tx, &assigned, id); err != nil {
+		return err
+	}
+	for _, menu := range assigned.Menus {
+		if menu.ID != id {
+			continue
+		}
+		if !statusOnly {
+			return nil
+		}
+		// 纯启停没有修改分配关系。角色成员和防自提权检查以变更前的分配为准，
+		// 管理动作本身仍只允许覆盖操作者当前可管理的账号。
+		required := model.RequiredCode(ctx)
+		assigned.ExecutionScopes[required] = actor.ExecutionScopes[required]
+		actor.ExecutionScopes = assigned.ExecutionScopes
+		actor.DelegationScopes = assigned.DelegationScopes
+		return nil
+	}
+	return model.ErrIAMForbidden
 }
 
 func checkScope(db *gorm.DB, ctx context.Context, menus []model.SystemMenu) error {

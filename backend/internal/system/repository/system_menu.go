@@ -76,27 +76,42 @@ func persistSystemMenu(tx *gorm.DB, item *model.SystemMenu) error {
 	return model.ValidateSystemMenuID(item.ID)
 }
 
+func menuContentUnchanged(item model.SystemMenu, p model.SystemMenuPayload) bool {
+	return item.Name == textValue(p.Name) && item.Kind == textValue(p.Kind) &&
+		p.ParentId != nil && item.ParentId == *p.ParentId && p.Sort != nil && item.Sort == *p.Sort &&
+		textValue(item.RouteName) == textValue(p.RouteName) && textValue(item.Path) == textValue(p.Path) &&
+		textValue(item.Component) == textValue(p.Component) && textValue(item.Permission) == textValue(p.Permission) &&
+		textValue(item.Icon) == textValue(p.Icon)
+}
+
 func (r *systemMenuRepository) UpdateSystemMenu(ctx context.Context, id uint64, payload model.SystemMenuPayload) (*model.SystemMenu, error) {
 	var item model.SystemMenu
 	err := r.iamWrite(ctx, func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(clause.Eq{Column: "id", Value: id}).First(&item).Error; err != nil {
 			return err
 		}
-		if err := checkScope(tx, ctx, []model.SystemMenu{item}); err != nil {
-			return err
+		statusChanged := payload.Enabled != nil && item.Enabled != *payload.Enabled
+		statusOnly := statusChanged && menuContentUnchanged(item, payload)
+		if statusChanged {
+			if err := prepareMenuStatusScope(tx, ctx, id, statusOnly); err != nil {
+				return err
+			}
 		}
-		// 使用字段白名单和 map 保留零值，缺省的可选字段写入 NULL；不修改只读字段。
-		values := map[string]interface{}{
-			"name":       payload.Name,
-			"kind":       payload.Kind,
-			"parent_id":  payload.ParentId,
-			"route_name": payload.RouteName,
-			"path":       payload.Path,
-			"component":  payload.Component,
-			"permission": payload.Permission,
-			"icon":       payload.Icon,
-			"sort":       payload.Sort,
-			"enabled":    payload.Enabled,
+		values := map[string]interface{}{"enabled": payload.Enabled}
+		if !statusOnly {
+			if err := checkScope(tx, ctx, []model.SystemMenu{item}); err != nil {
+				return err
+			}
+			// 其余编辑仍校验修改前后的有效权限，不能借启停更换权限码或移动菜单。
+			values["name"] = payload.Name
+			values["kind"] = payload.Kind
+			values["parent_id"] = payload.ParentId
+			values["route_name"] = payload.RouteName
+			values["path"] = payload.Path
+			values["component"] = payload.Component
+			values["permission"] = payload.Permission
+			values["icon"] = payload.Icon
+			values["sort"] = payload.Sort
 		}
 		if err := tx.Model(&item).Updates(values).Error; err != nil {
 			return err
@@ -107,8 +122,10 @@ func (r *systemMenuRepository) UpdateSystemMenu(ctx context.Context, id uint64, 
 		if err := r.validateMenu(tx, &item); err != nil {
 			return err
 		}
-		if err := checkScope(tx, ctx, []model.SystemMenu{item}); err != nil {
-			return err
+		if !statusOnly {
+			if err := checkScope(tx, ctx, []model.SystemMenu{item}); err != nil {
+				return err
+			}
 		}
 		if err := menuRecipients(tx, ctx, id); err != nil {
 			return err
