@@ -17,7 +17,7 @@ lambo --help
 
 将 `go env GOBIN` 指向的目录加入 `PATH`。未指定 `GOBIN` 时使用 `$(go env GOPATH)/bin`。
 
-1. 创建 PostgreSQL 数据库。将 [后端开发配置](backend/config/local.yml) 复制到仓库外的私有路径，填写连接及管理员、只读账号的用户名和密码，每个密码为 12–72 字节。使用版本迁移时设置 `data.auto_migrate: false`。HTTP 配置可以保持 `bootstrap.enabled: false`。
+1. 创建 PostgreSQL 数据库。将 [后端开发配置](backend/config/local.yml) 复制到仓库外的私有路径，填写连接，设置 `data.auto_migrate: false`。HTTP 配置可以保持 `bootstrap.enabled: false`。
 2. 从仓库根目录执行初始化，随后用同一配置运行后端。前端开发默认地址为 `http://localhost:5777`，代理转发到后端的 8000 端口。
 
 ```bash
@@ -30,7 +30,7 @@ lambo run
 
 ### 数据库初始化与健康检查
 
-- `lambo db init` 直接执行版本迁移，随后在同一事务内初始化账号、IAM、部门岗位、字典和业务菜单，全程无需监听 HTTP 端口。首次 IAM 初始化需要私有凭据，已初始化后可移除初始密码。重复执行保留已有账号密码和人工撤销的授权。
+- `lambo db init` 直接执行版本迁移，随后在同一事务内初始化账号、IAM、部门岗位、字典和业务菜单，全程无需监听 HTTP 端口。新库默认账号 `admin` 和 `reader` 的初始密码均为 `12345678`。重复执行保留已有密码和人工撤权。对外开放前请[分别设置私有密码](docs/guide.md#初始账号与密码)。
 - `lambo db` 的连接串优先使用 `--dsn`，其次是 `LAMBO_DB_DSN`、驱动专用变量（如 `LAMBO_POSTGRES_DSN`），最后读取 `APP_CONF` 指定的 JSON/YAML 或默认 `backend/config/local.yml`。驱动由 `LAMBO_DB_DRIVER` 或 `data.driver` 选择。迁移、菜单和运行环境应指向同一目标。仅执行版本迁移可用 `go -C backend run ./cmd/server migrate`，备份及恢复见[部署说明](deploy/README.md)。
 - 只使用 psql 时，可执行 [docs/sql/postgresql/init.sql](docs/sql/postgresql/init.sql)：在一个事务内建好全部表与索引，登记迁移版本，并写入角色、基础菜单骨架和字典数据，可重复执行。它依次合并了同目录下的 `platform.sql`、`system.sql`、`business.sql`，三者分别对应平台、系统和业务模块，由 `tools/sql/build_init_sql.py` 从版本迁移和种子文件生成，划分规则见 [SQL 文件与模块边界](AGENTS.md#sql-文件与模块边界)。之后仍需运行 `lambo db init` 创建初始账号，并补齐按钮、授权、侧栏目录和各模块页面。
 - [docs/init.sql](docs/init.sql) 保留为已建表环境的 IAM 骨架种子，其内容已包含在上述全量脚本中。完整初始化使用上述 CLI 入口。

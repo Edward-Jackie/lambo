@@ -48,7 +48,7 @@ docker compose -f deploy/compose.yaml logs --tail=100 -f
 | `nginx.conf` | 静态资源、SPA 回退、API 代理、WebSocket/SSE 转发与 Docker DNS 重解析 |
 | `.env.example` | Compose 运行参数示例，复制为 `.env` 后按环境修改 |
 
-后端通过既有 `APP_CONF` 加载配置。自定义文件可放 `deploy/backend.local.yml`，并在 `.env` 中设置 `BACKEND_CONFIG_FILE=./backend.local.yml`；此类本地配置已加入忽略规则，不会进入构建上下文。绑定文件必须已存在，并对容器 UID 10001 可读；其中 HTTP 端口仍需为 8000。默认公开配置不包含数据库 DSN 或账号密码；需在私有配置中填写 `data.postgres.dsn`。首次测试初始化可启用 `data.auto_migrate`、`bootstrap.enabled` 并提供管理员和只读账号密码，详见 [后端配置](../backend/README.md)。公开配置默认关闭迁移和账号初始化。
+后端通过既有 `APP_CONF` 加载配置。自定义文件可放 `deploy/backend.local.yml`，并在 `.env` 中设置 `BACKEND_CONFIG_FILE=./backend.local.yml`；此类本地配置已加入忽略规则，不会进入构建上下文。绑定文件必须已存在，并对容器 UID 10001 可读；其中 HTTP 端口仍需为 8000。请在私有配置填写数据库连接。容器默认关闭启动时自动迁移和账号初始化。首次运行 `docker compose run --rm backend init-db` 时会创建[初始账号](../docs/guide.md#初始账号与密码)。对外开放前请分别配置管理员和只读用户的私有密码。
 
 `frontend.env` 会由构建器复制为 `apps/web-ele/.env.production.local`。Vben 的全局配置插件直接读取环境文件，因此仅给运行中的 Nginx 设置 `VITE_*` 不会生效，修改此文件后需要重建前端镜像。前端配置会下发浏览器，不存放服务端密钥。
 
@@ -83,7 +83,7 @@ docker compose -f deploy/compose.yaml down
 | `data.postgres.dsn` | 必填；公开配置留空，由 `LAMBO_POSTGRES_DSN` 或私有配置注入 |
 | `log.log_level` | 必填，`debug` / `info` / `warn` / `error` |
 | `log.encoding` | 必填，`console` / `json` |
-| `bootstrap.*` | 仅 `bootstrap.enabled=true` 时，`admin_username`、`admin_password`、`reader_username`、`reader_password` 四项必填 |
+| `bootstrap.*` | 默认用户名为 `admin` 和 `reader`，两个初始密码均为 `12345678`。自定义密码至少 8 个字符 |
 
 本项目数据库连接以单个 DSN 提供，没有 `host` / `port` / `user` / `dbname` 这类独立键。本地开发示例（保存为已忽略的 `deploy/backend.local.yml`，不含任何真实凭据）：
 
@@ -98,9 +98,9 @@ data:
 bootstrap:
   enabled: false
   admin_username: admin
-  admin_password: ""   # 占位
+  admin_password: ""   # 留空使用默认初始密码
   reader_username: reader
-  reader_password: ""  # 占位
+  reader_password: ""  # 留空使用默认初始密码
 log:
   log_level: debug
   encoding: console
@@ -111,7 +111,7 @@ log:
   compress: true
 ```
 
-`dsn` 与四个 `*_password` 都是占位，必须由私有配置或环境变量提供；公开配置 `backend/config/*.yml` 与 `deploy/backend.yml` 不包含任何真实凭据。
+示例中的 `dsn` 必须替换为实际连接。已有账号请通过个人中心或用户管理修改密码，重复执行初始化不会重置密码。
 
 ## 版本化迁移、备份与恢复
 
