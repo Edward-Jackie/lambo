@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+
 import { useVbenModal } from '@vben/common-ui';
+
 import { ElAlert, ElMessage } from 'element-plus';
-import { useVbenForm, z } from '#/adapter/form';
+
+import { newPasswordRule, useVbenForm } from '#/adapter/form';
 import { resetUserPassword } from '#/api/business/management';
+
 const username = ref('');
 const [Form, formApi] = useVbenForm<{ password: string }>({
   showDefaultActions: false,
@@ -13,15 +17,7 @@ const [Form, formApi] = useVbenForm<{ password: string }>({
       label: '新密码',
       component: 'VbenInputPassword',
       componentProps: { autocomplete: 'new-password' },
-      rules: z
-        .string()
-        .min(1, '请输入新密码')
-        .refine(
-          (value) =>
-            new TextEncoder().encode(value).length >= 12 &&
-            new TextEncoder().encode(value).length <= 72,
-          '密码必须为 12—72 字节',
-        ),
+      rules: newPasswordRule,
     },
   ],
 });

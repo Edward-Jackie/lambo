@@ -9,6 +9,11 @@ import type { ComponentPropsMap, ComponentType } from './component';
 import { setupVbenForm, useVbenForm as useForm, z } from '@vben/common-ui';
 import { $t } from '@vben/locales';
 
+// 与后端一致，按 Unicode 码点计数，保留所有输入字符。
+const newPasswordRule = z
+  .string({ error: '请输入密码' })
+  .regex(/^.{8,}$/su, '密码至少需要 8 个字符');
+
 async function initSetupVbenForm() {
   setupVbenForm<ComponentType>({
     config: {
@@ -50,7 +55,7 @@ function useVbenForm<
   );
 }
 
-export { initSetupVbenForm, useVbenForm, z };
+export { initSetupVbenForm, newPasswordRule, useVbenForm, z };
 
 export type VbenFormSchema<TValues extends FormValues = FormValues> =
   FormSchema<ComponentType, ComponentPropsMap, TValues>;

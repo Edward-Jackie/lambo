@@ -12,9 +12,8 @@ import {
   ElMessage,
 } from 'element-plus';
 
+import { newPasswordRule, useVbenForm, z } from '#/adapter/form';
 import { getManagementOptions } from '#/api/business/management';
-import { z } from '#/adapter/form';
-import { useVbenForm } from '#/adapter/form';
 import {
   createSystemUser,
   getSystemUser,
@@ -104,15 +103,7 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
             label: '初始密码',
             component: 'VbenInputPassword',
             componentProps: { autocomplete: 'new-password' },
-            rules: z
-              .string()
-              .min(1, '请输入初始密码')
-              .refine(
-                (value) =>
-                  new TextEncoder().encode(value).length >= 12 &&
-                  new TextEncoder().encode(value).length <= 72,
-                '密码必须为 12—72 字节',
-              ),
+            rules: newPasswordRule,
           });
         formApi.setState({ schema });
         await formApi.reset();

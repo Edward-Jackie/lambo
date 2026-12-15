@@ -7,6 +7,7 @@ import { ProfilePasswordSetting, z } from '@vben/common-ui';
 
 import { ElMessage } from 'element-plus';
 
+import { newPasswordRule } from '#/adapter/form';
 import { changePasswordApi } from '#/api/core/user';
 import { useAuthStore } from '#/store';
 
@@ -26,13 +27,9 @@ const formSchema = computed((): VbenFormSchema[] => {
     {
       fieldName: 'newPassword',
       label: '新密码',
-      rules: z.string().refine((v) => {
-        const n = new TextEncoder().encode(v).length;
-        return n >= 12 && n <= 72;
-      }, '请输入 12 至 72 字节的新密码'),
+      rules: newPasswordRule,
       component: 'VbenInputPassword',
       componentProps: {
-        passwordStrength: true,
         placeholder: '请输入新密码',
       },
     },
@@ -41,7 +38,6 @@ const formSchema = computed((): VbenFormSchema[] => {
       label: '确认密码',
       component: 'VbenInputPassword',
       componentProps: {
-        passwordStrength: true,
         placeholder: '请再次输入新密码',
       },
       dependencies: {
