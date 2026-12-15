@@ -15,6 +15,15 @@ import (
 )
 
 func (h *Handler) handleIAMError(ctx *gin.Context, err error) bool {
+	if errors.Is(err, model.ErrUsernameExists) || errors.Is(err, model.ErrRealNameExists) {
+		field, conflict := "username", model.ErrUsernameExists
+		if errors.Is(err, model.ErrRealNameExists) {
+			field, conflict = "realName", model.ErrRealNameExists
+		}
+		h.logger.WithContext(ctx).Warn("用户信息重复", zap.Uint64("actorID", model.ActorID(ctx.Request.Context())), zap.String("field", field), zap.String("path", ctx.FullPath()))
+		resp.HandleError(ctx, http.StatusConflict, 1, conflict.Error(), gin.H{"field": field})
+		return true
+	}
 	if errors.Is(err, model.ErrIAMInvalid) || errors.Is(err, model.ErrIAMConflict) || errors.Is(err, model.ErrIAMForbidden) {
 		h.logger.WithContext(ctx).Warn("权限管理操作被拒绝", zap.Uint64("actorID", model.ActorID(ctx.Request.Context())), zap.String("method", ctx.Request.Method), zap.String("path", ctx.FullPath()), zap.Error(err))
 	}

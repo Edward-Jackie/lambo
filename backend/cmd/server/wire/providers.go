@@ -123,7 +123,7 @@ func provideDb(conf *viper.Viper, logger *log.Logger) (*gorm.DB, func(), error) 
 	// 自动迁移逐表检查列和索引，远程数据库的元数据往返需要与迁移命令相当的时间。
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	if err := sysrepository.CheckUsernameUpgrade(ctx, db); err != nil {
+	if err := sysrepository.CheckAccountUpgrade(ctx, db); err != nil {
 		cleanup()
 		return nil, nil, err
 	}

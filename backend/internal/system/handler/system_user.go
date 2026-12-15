@@ -206,9 +206,6 @@ func (h *SystemUserHandler) handleSystemUserError(ctx *gin.Context, err error) {
 		resp.HandleError(ctx, http.StatusRequestEntityTooLarge, 1, "请求体过大", nil)
 	case errors.Is(err, model.ErrUsernameRequired), errors.Is(err, model.ErrUsernameInvalid):
 		resp.HandleError(ctx, http.StatusBadRequest, 1, err.Error(), gin.H{"field": "username"})
-	case errors.Is(err, model.ErrUsernameExists):
-		h.logger.WithContext(ctx).Warn("登录账号重复", zap.Uint64("actorID", model.ActorID(ctx.Request.Context())), zap.String("method", ctx.Request.Method))
-		resp.HandleError(ctx, http.StatusConflict, 1, model.ErrUsernameExists.Error(), gin.H{"field": "username"})
 	case errors.Is(err, model.ErrSystemUserInvalid):
 		resp.HandleError(ctx, http.StatusBadRequest, 1, err.Error(), nil)
 	case errors.Is(err, model.ErrSystemUserNotFound):

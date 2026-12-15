@@ -19,7 +19,10 @@ func (r *AuthRepository) Profile(ctx context.Context, id uint64) (model.AccountP
 }
 
 func (r *AuthRepository) SaveProfile(ctx context.Context, name string, p model.AccountProfile) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.withIAMLock(ctx, func(tx *gorm.DB) error {
+		if err := checkAccountUnique(tx, p.AccountID, "", name); err != nil {
+			return err
+		}
 		result := tx.Model(&model.Account{}).Where("id=? AND enabled=?", p.AccountID, true).Update("real_name", name)
 		if result.Error != nil {
 			return result.Error

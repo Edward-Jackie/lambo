@@ -23,7 +23,7 @@ SEEDS = ROOT / "backend/internal"
 TARGET = ROOT / "docs/sql/postgresql"
 IAM_SQL = SEEDS / "system/repository/seed/iam.sql"
 
-VERSIONS = [1, 2, 3, 4, 5]
+VERSIONS = [1, 2, 3, 4, 5, 6]
 
 # (分组标题, [表名])。顺序即输出顺序；版本 2–5 新增的表并入所属分组。
 SYSTEM_GROUPS = [
@@ -146,12 +146,21 @@ def table_owners():
 
 
 def schema_blocks():
-    """返回 表名 → (来源版本, 内容)，版本 3 已并入 category。"""
+    """按建表版本归集后续的列和索引变更，保留迁移顺序。"""
     pool = {}
     for version in VERSIONS:
         if version == 3:
             continue
         for block in chunks(version):
+            # 仅变更索引的迁移由首条建索引语句定位所属表。
+            index = re.match(r"CREATE (?:UNIQUE )?INDEX IF NOT EXISTS \w+ ON (\w+) ", block)
+            if index:
+                table = index.group(1)
+                if table not in pool:
+                    raise SystemExit(f"版本 {version} 为尚未建表的 {table} 创建索引")
+                origin, previous = pool[table]
+                pool[table] = (origin, previous + f"-- 来自版本 {version:06d}。\n" + block)
+                continue
             table = table_of(block)
             if table in pool:
                 raise SystemExit(f"表 {table} 在迁移中出现多次，需人工合并")
@@ -266,9 +275,10 @@ def build():
     common = (
         "由 tools/sql/build_init_sql.py 从 backend/migrations 的建表语句和 backend/internal 下的种子文件原样拼接，\n"
         "请勿手工修改；新增迁移版本、表或种子后重新运行该脚本。\n"
-        "全部语句可重复执行，已存在的表、索引、角色、菜单和字典成员保持不变。\n"
+        "全部语句可重复执行，已存在的角色、菜单和字典成员保持不变。\n"
     )
     scope = (
+        "版本 6 将姓名普通索引替换为唯一索引。已有重名时会中止，请先核对处理。\n"
         "初始账号及其密码不在静态 SQL 中创建。按钮权限、角色授权、侧栏目录和各模块页面\n"
         "由服务按权限目录生成，部门岗位等页面种子也由服务安装。\n"
         "执行静态 SQL 后运行 `APP_CONF=/绝对路径/私有配置.yml lambo db init` 补齐这些内容，该命令可重复执行。\n"

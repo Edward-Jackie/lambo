@@ -2,7 +2,7 @@
 --
 -- 由 tools/sql/build_init_sql.py 从 backend/migrations 的建表语句和 backend/internal 下的种子文件原样拼接，
 -- 请勿手工修改；新增迁移版本、表或种子后重新运行该脚本。
--- 全部语句可重复执行，已存在的表、索引、角色、菜单和字典成员保持不变。
+-- 全部语句可重复执行，已存在的角色、菜单和字典成员保持不变。
 -- 本文件不含事务，建议通过 init.sql 执行。单独执行时使用
 --   psql -X -v ON_ERROR_STOP=1 -1 -d <数据库名> -f docs/sql/postgresql/platform.sql
 -- 其中 -1 表示把整个文件放在一个事务里。
@@ -21,5 +21,6 @@ VALUES
     (2, CURRENT_TIMESTAMP),
     (3, CURRENT_TIMESTAMP),
     (4, CURRENT_TIMESTAMP),
-    (5, CURRENT_TIMESTAMP)
+    (5, CURRENT_TIMESTAMP),
+    (6, CURRENT_TIMESTAMP)
 ON CONFLICT (version) DO NOTHING;

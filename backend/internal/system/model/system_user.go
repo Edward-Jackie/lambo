@@ -14,6 +14,7 @@ import (
 
 const (
 	AccountUsernameIndex      = "ux_lambo_accounts_username"
+	AccountRealNameIndex      = "ux_lambo_accounts_real_name"
 	SystemUserDefaultPageSize = pagination.DefaultSize
 	SystemUserMaxPageSize     = pagination.MaxSize
 	SystemUserMaxPage         = pagination.MaxPage
@@ -25,6 +26,7 @@ var (
 	ErrUsernameRequired   = errors.New("请输入登录账号")
 	ErrUsernameInvalid    = errors.New("登录账号须以英文字母开头，只能包含英文字母、数字、下划线和短横线，长度为 1 至 64 个字符")
 	ErrUsernameExists     = errors.New("登录账号已存在")
+	ErrRealNameExists     = errors.New("姓名已存在")
 )
 
 var usernamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
@@ -43,7 +45,7 @@ type SystemUser struct {
 	// 登录账号
 	Username string `json:"username" gorm:"column:username;not null;size:64;uniqueIndex:ux_lambo_accounts_username"`
 	// 姓名
-	RealName string `json:"realName" gorm:"column:real_name;not null;size:64;index"`
+	RealName string `json:"realName" gorm:"column:real_name;not null;size:64;uniqueIndex:ux_lambo_accounts_real_name"`
 	// 归属部门；0 表示未分配
 	DeptID uint64 `json:"deptId" gorm:"column:dept_id;not null;default:0;index"`
 	// 状态

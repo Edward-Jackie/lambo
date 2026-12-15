@@ -53,7 +53,31 @@ def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
 
-def evolve(value, old_hash):
+def next_migration_version(directory):
+    # 与迁移器一致，只看临时工程根迁移目录里的升级脚本，忽略方言覆盖和回退脚本。
+    return 1 + max(int(path.name.split("_", 1)[0]) for path in directory.glob("*.up.sql") if path.is_file())
+
+
+def versioned_template(name, version, expected):
+    # 仅替换示例里针对版本表的查询或删除条件。模板变化时停止，避免误删正式迁移记录。
+    body, count = re.subn(
+        r"(\bFROM schema_migrations WHERE version\s*=\s*)6\b",
+        lambda match: f"{match[1]}{version}", (CASE / name).read_text(),
+    )
+    if count != expected:
+        raise ValueError(f"{name} 的迁移版本条件已变化，请核对示例模板")
+    return body
+
+
+def install_migration(directory, version):
+    up = directory / f"{version:06d}_category_evolution.up.sql"
+    down = directory / f"{version:06d}_category_evolution.down.sql"
+    down.write_text(versioned_template("000006_category_evolution.down.sql", version, 1))
+    shutil.copy2(CASE / "000006_category_evolution.up.sql", up)
+    return up, down
+
+
+def evolve(value, old_hash, migration_version):
     value["version"] = "2.0.0"
     value["dataScope"]["rule"] = "保留归属范围，分类管理员可编辑，演练读者只查询"
     value["requirement"] = "历史分类继续可读。分类编码成为必填，读者保留查询权限。"
@@ -96,7 +120,7 @@ def evolve(value, old_hash):
         "data": "旧状态 0 改为 2，回填历史编码，按字典稳定键同步；保留 id、备注及归属",
         "callers": "管理员提交须提供 code，状态筛选从 0 改为 2，旧查询客户端同步升级",
         "roles": "核对分类管理员允许写；读者只查询，拒绝原有编辑权",
-        "upgrade": "暂停分类写入，校验旧值；版本 6 在一笔事务内变更数据和授权。失败可修正后重跑",
+        "upgrade": f"暂停分类写入，校验旧值；版本 {migration_version} 在一笔事务内变更数据和授权。失败可修正后重跑",
         "rollback": "暂停写入，恢复旧状态、字典和实际撤销的授权，保留新编码；回到 v1 再回读",
     }
     value["scenarios"].extend([
@@ -114,10 +138,10 @@ def evolve(value, old_hash):
     return value
 
 
-def source_id(work, revision):
+def source_id(work, revision, migration_files):
     hasher = hashlib.sha256()
     paths = [work / name for name in (*CHANGED, CONTRACT, *CRUD, ENUM)]
-    paths += sorted((work / "backend/migrations").glob("000006_category_evolution.*.sql"))
+    paths += sorted(migration_files)
     for file in paths:
         hasher.update(str(file.relative_to(work)).encode() + b"\0" + file.read_bytes() + b"\0")
     return f"{revision}+sha256:{hasher.hexdigest()}"
@@ -151,7 +175,11 @@ def replay(work, output, dsn, database, schema, check_frontend):
         archive.extractall(work, filter="data")
     for name in CHANGED:
         shutil.copy2(ROOT / name, work / name)
-    shutil.copy2(CASE / "category_replay_test.go.txt", work / "backend/cmd/server/category_replay_test.go")
+    migrations = work / "backend/migrations"
+    migration_version = next_migration_version(migrations)
+    (work / "backend/cmd/server/category_replay_test.go").write_text(
+        versioned_template("category_replay_test.go.txt", migration_version, 2)
+    )
     run("编译 CLI", ["go", "-C", "tools/lambo", "build", "-o", str(cli), "./cmd/lambo"])
     run("编译后端", ["go", "-C", "backend", "build", "-o", str(server), "./cmd/server"])
 
@@ -178,11 +206,11 @@ def replay(work, output, dsn, database, schema, check_frontend):
     def migrate(expect=0, label="执行版本迁移"):
         return run(label, [str(server), "migrate"], cwd=work / "backend", expect=expect)
 
-    def evidence(snapshot, previous, actual):
+    def evidence(snapshot, previous, actual, migration_files=()):
         return {
             "module": "category", "version": snapshot["version"], "from": previous,
             "contractHash": snapshot["contractHash"], "toolVersion": "lambo-blueprint/2",
-            "source": source_id(work, repo_version),
+            "source": source_id(work, repo_version, migration_files),
             "runner": "python3 tools/lambo/examples/category-evolution/replay.py --db-config <本地私有 JSON>",
             "scenarios": [{"name": item["name"], "result": "pass", "actual": detail}
                           for item, detail in zip(snapshot["contract"]["scenarios"], actual, strict=True)],
@@ -213,7 +241,7 @@ def replay(work, output, dsn, database, schema, check_frontend):
     released_file = work / CASE_DIR / "released.json"
     v1_release = released_file.read_bytes()
 
-    edit = evolve(json.loads((work / CONTRACT).read_text()), base)
+    edit = evolve(json.loads((work / CONTRACT).read_text()), base, migration_version)
     plan = edit.pop("evolution")
     write_json(work / CONTRACT, edit)
     command("draft", label="起草 v2 并对照 v1 发布版本")
@@ -256,8 +284,7 @@ def replay(work, output, dsn, database, schema, check_frontend):
         assert (frontend / "apps/web-ele/dist/index.html").is_file()
     v2files = {name: (work / name).read_bytes() for name in v1files}
     v2 = json.loads((work / CASE_DIR / "frozen.json").read_text())
-    for path in CASE.glob("000006_category_evolution.*.sql"):
-        shutil.copy2(path, work / "backend/migrations" / path.name)
+    up, down = install_migration(migrations, migration_version)
     backend_case("mark-invalid")
     migrate(1, "非法历史状态阻断迁移")
     backend_case("after-failure")
@@ -265,7 +292,7 @@ def replay(work, output, dsn, database, schema, check_frontend):
     assert "迁移已是最新" in migrate(label="重复升级幂等检查")
     backend_case("v2")
 
-    run("版本化回退 SQL", [str(server), "exec-sql"], data=(CASE / "000006_category_evolution.down.sql").read_text(), cwd=work / "backend")
+    run("版本化回退 SQL", [str(server), "exec-sql"], data=down.read_text(), cwd=work / "backend")
     for name, original in v1files.items():
         (work / name).write_bytes(original)
     backend_case("rollback")
@@ -282,7 +309,7 @@ def replay(work, output, dsn, database, schema, check_frontend):
         "读者查询 HTTP 200，新增和编辑 HTTP 403，原记录未修改",
         "管理员编辑返回 HTTP 200，详情回读到新的备注",
         "未携带会话查询分类返回 HTTP 401",
-    ))
+    ), migration_files=(up, down))
     report_v2["upgrade"] = {"name": "真实库升级", "result": "pass", "actual": "非法旧值导致升级整体回滚；修正后成功回填历史编码并更新字典与授权，重复运行仅登记一次"}
     report_v2["rollback"] = {"name": "真实库回退与重升", "result": "pass", "actual": "用 v1 API 回读旧状态 0，旧编辑权限恢复，新编码保留，重升无重复迁移记录"}
     v2_result = output / "category-v2.acceptance.json"
@@ -307,7 +334,8 @@ def replay(work, output, dsn, database, schema, check_frontend):
     shutil.copy2(work / CONTRACT, output / "category-v2.contract.json")
     write_json(output / "run.json", {
         "database": database, "schema": schema, "baseline": base, "candidate": v2["contractHash"],
-        "migration_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(CASE.glob("*.sql"))},
+        "migration_version": migration_version,
+        "migration_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (up, down)},
     })
     print(f"验收通过，证据目录 {output}")
 

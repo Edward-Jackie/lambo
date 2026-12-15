@@ -10,6 +10,7 @@ import (
 
 	"github.com/Edward-Jackie/lambo/backend/cmd/server/wire"
 	platformdatabase "github.com/Edward-Jackie/lambo/backend/internal/platform/database"
+	sysrepository "github.com/Edward-Jackie/lambo/backend/internal/system/repository"
 	"github.com/Edward-Jackie/lambo/backend/pkg/config"
 	"github.com/Edward-Jackie/lambo/backend/pkg/http"
 	"github.com/Edward-Jackie/lambo/backend/pkg/log"
@@ -98,6 +99,11 @@ func runMigrations(args []string) error {
 	defer cleanup()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
+	if *dir == defaultMigrationsDir {
+		if err := sysrepository.CheckAccountUpgrade(ctx, db); err != nil {
+			return err
+		}
+	}
 	applied, err := platformdatabase.NewMigrationRunner(*dir).Run(ctx, db)
 	if err != nil {
 		return err

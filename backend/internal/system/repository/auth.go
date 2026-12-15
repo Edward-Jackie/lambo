@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Edward-Jackie/lambo/backend/internal/system/model"
@@ -20,7 +21,17 @@ func (r *AuthRepository) FindAccount(ctx context.Context, username string) (*mod
 }
 
 func (r *AuthRepository) CreateAccount(ctx context.Context, account *model.Account) error {
-	return r.db.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "username"}}, DoNothing: true}).Create(account).Error
+	return r.withIAMLock(ctx, func(tx *gorm.DB) error {
+		// 初始化可重复执行，只有登录账号已创建时才跳过，姓名被其他账号占用仍报错。
+		err := checkAccountUnique(tx, 0, account.Username, account.RealName)
+		if errors.Is(err, model.ErrUsernameExists) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return tx.Create(account).Error
+	})
 }
 
 func (r *AuthRepository) SaveSession(ctx context.Context, session *model.Session, authenticatedHash string) error {

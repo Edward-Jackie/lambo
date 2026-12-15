@@ -76,25 +76,33 @@ func advanceIAMSequence(tx *gorm.DB, table interface{ TableName() string }) erro
 	return tx.Exec(fmt.Sprintf("ALTER SEQUENCE %s RESTART WITH %d", *sequence, largestID+1)).Error
 }
 
-// CheckUsernameUpgrade 在建立唯一索引前明确报告旧库的重名数据。
-func CheckUsernameUpgrade(ctx context.Context, db *gorm.DB) error {
+// CheckAccountUpgrade 分别检查两个唯一索引，旧库遇到重复数据时保留原记录并停止升级。
+func CheckAccountUpgrade(ctx context.Context, db *gorm.DB) error {
 	db = db.WithContext(ctx)
 	table := (&model.SystemUser{}).TableName()
 	hasTable, err := iamSchemaExists(db, table, "")
 	if err != nil || !hasTable {
 		return err
 	}
-	indexed, err := iamSchemaExists(db, table, model.AccountUsernameIndex)
-	if err != nil || indexed {
-		return err
-	}
-	var duplicate bool
-	groups := db.Model(&model.SystemUser{}).Select("username").Group("username").Having("count(*) > 1")
-	if err := db.Raw("SELECT EXISTS (?)", groups).Scan(&duplicate).Error; err != nil {
-		return err
-	}
-	if duplicate {
-		return iamConflict("旧库存在重复的登录账号，请核对账号归属并处理重名后重试迁移")
+	for _, field := range []struct{ index, column, label string }{
+		{model.AccountUsernameIndex, "username", "登录账号"},
+		{model.AccountRealNameIndex, "real_name", "姓名"},
+	} {
+		indexed, err := iamSchemaExists(db, table, field.index)
+		if err != nil {
+			return err
+		}
+		if indexed {
+			continue
+		}
+		var duplicate bool
+		groups := db.Model(&model.SystemUser{}).Select(field.column).Group(field.column).Having("count(*) > 1")
+		if err := db.Raw("SELECT EXISTS (?)", groups).Scan(&duplicate).Error; err != nil {
+			return err
+		}
+		if duplicate {
+			return iamConflict("旧库存在重复的" + field.label + "，请核对账号归属并处理重名后重试迁移")
+		}
 	}
 	return nil
 }

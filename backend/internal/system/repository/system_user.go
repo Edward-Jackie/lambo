@@ -95,26 +95,36 @@ func (r *systemUserRepository) GetSystemUser(ctx context.Context, id uint64) (*m
 	return &item, systemUserRepositoryError(err)
 }
 
-// 在 IAM 写锁内按唯一索引检查全局登录账号，编辑时排除自身。
-// 重名与角色、岗位等关联冲突分开处理，不依赖数据库驱动的报错文案。
-func checkUsernameUnique(tx *gorm.DB, username string, selfID uint64) error {
-	query := tx.Model(&model.SystemUser{}).Select("1").Where("username = ?", username)
-	if selfID != 0 {
-		query = query.Where("id <> ?", selfID)
-	}
-	var exists bool
-	if err := tx.Raw("SELECT EXISTS (?)", query).Scan(&exists).Error; err != nil {
-		return err
-	}
-	if exists {
-		return model.ErrUsernameExists
+// 在 IAM 写锁内分别按唯一索引查重，包含停用用户。个人资料不修改登录账号。
+func checkAccountUnique(tx *gorm.DB, selfID uint64, username, realName string) error {
+	for _, field := range []struct {
+		column, value string
+		conflict      error
+	}{
+		{"username", username, model.ErrUsernameExists},
+		{"real_name", realName, model.ErrRealNameExists},
+	} {
+		if field.value == "" {
+			continue
+		}
+		query := tx.Model(&model.SystemUser{}).Select("1").Where(clause.Eq{Column: clause.Column{Name: field.column}, Value: field.value})
+		if selfID != 0 {
+			query = query.Where("id <> ?", selfID)
+		}
+		var exists bool
+		if err := tx.Raw("SELECT EXISTS (?)", query).Scan(&exists).Error; err != nil {
+			return err
+		}
+		if exists {
+			return field.conflict
+		}
 	}
 	return nil
 }
 
 func (r *systemUserRepository) CreateSystemUser(ctx context.Context, item *model.SystemUser) error {
 	return r.iamWrite(ctx, func(tx *gorm.DB) error {
-		if err := checkUsernameUnique(tx, item.Username, 0); err != nil {
+		if err := checkAccountUnique(tx, 0, item.Username, item.RealName); err != nil {
 			return err
 		}
 		if err := tx.Create(item).Error; err != nil {
@@ -147,8 +157,8 @@ func (r *systemUserRepository) UpdateSystemUser(ctx context.Context, id uint64, 
 		if err := userRolesAllowed(tx, ctx, id, oldRoles, false); err != nil {
 			return err
 		}
-		if item.Username != *payload.Username {
-			if err := checkUsernameUnique(tx, *payload.Username, id); err != nil {
+		if item.Username != *payload.Username || item.RealName != *payload.RealName {
+			if err := checkAccountUnique(tx, id, *payload.Username, *payload.RealName); err != nil {
 				return err
 			}
 		}

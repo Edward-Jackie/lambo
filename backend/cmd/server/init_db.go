@@ -129,6 +129,9 @@ func initializeDatabase(args []string) error {
 	defer closeDB()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
+	if err := sysrepository.CheckAccountUpgrade(ctx, db); err != nil {
+		return err
+	}
 	applied, err := database.NewMigrationRunner(filepath.Join(*root, "migrations")).Run(ctx, db)
 	if err != nil {
 		return err

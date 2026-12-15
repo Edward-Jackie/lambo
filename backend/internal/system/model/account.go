@@ -8,14 +8,14 @@ const (
 	SessionLifetime = 8 * time.Hour
 )
 
-// Account 是本地管理后台账号，与既有用户示例表隔离。
+// Account 与用户管理的 SystemUser 共用账号表和两个唯一索引。
 // 数据范围相关字段是 loadAccess 在鉴权时计算出的内存投影（gorm:"-"），
 // 不参与迁移与扫描；持久化由 SystemUser 的 dept_id 列负责。
 type Account struct {
 	ID           uint64 `gorm:"primaryKey"`
-	Username     string `gorm:"size:64;not null;uniqueIndex"`
+	Username     string `gorm:"size:64;not null;uniqueIndex:ux_lambo_accounts_username"`
 	PasswordHash string `gorm:"size:100;not null" json:"-"`
-	RealName     string `gorm:"size:64;not null"`
+	RealName     string `gorm:"size:64;not null;uniqueIndex:ux_lambo_accounts_real_name"`
 	Role         string `gorm:"size:32;not null;default:''" json:"-"`
 
 	ExecutionScopes  map[string][]ScopeContext `gorm:"-" json:"-"`

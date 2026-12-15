@@ -5,7 +5,8 @@
 --
 -- 由 tools/sql/build_init_sql.py 从 backend/migrations 的建表语句和 backend/internal 下的种子文件原样拼接，
 -- 请勿手工修改；新增迁移版本、表或种子后重新运行该脚本。
--- 全部语句可重复执行，已存在的表、索引、角色、菜单和字典成员保持不变。
+-- 全部语句可重复执行，已存在的角色、菜单和字典成员保持不变。
+-- 版本 6 将姓名普通索引替换为唯一索引。已有重名时会中止，请先核对处理。
 -- 初始账号及其密码不在静态 SQL 中创建。按钮权限、角色授权、侧栏目录和各模块页面
 -- 由服务按权限目录生成，部门岗位等页面种子也由服务安装。
 -- 执行静态 SQL 后运行 `APP_CONF=/绝对路径/私有配置.yml lambo db init` 补齐这些内容，该命令可重复执行。
@@ -31,6 +32,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_lambo_accounts_username ON lambo_accounts (
 CREATE INDEX IF NOT EXISTS idx_lambo_accounts_real_name ON lambo_accounts (real_name);
 CREATE INDEX IF NOT EXISTS idx_lambo_accounts_dept_id ON lambo_accounts (dept_id);
 CREATE INDEX IF NOT EXISTS idx_lambo_accounts_enabled ON lambo_accounts (enabled);
+-- 来自版本 000006。
+CREATE UNIQUE INDEX IF NOT EXISTS ux_lambo_accounts_real_name ON lambo_accounts (real_name);
+DROP INDEX IF EXISTS idx_lambo_accounts_real_name;
 
 -- 会话：仅持久化令牌摘要。
 CREATE TABLE IF NOT EXISTS lambo_sessions (
