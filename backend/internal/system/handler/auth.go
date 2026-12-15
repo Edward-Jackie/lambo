@@ -45,10 +45,14 @@ func (h *AuthHandler) Login(ctx *gin.Context) {
 	// 与新建用户共用请求上限，避免已保存的长密码无法登录。
 	ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, systemUserMaxBodyBytes)
 	if err := ctx.ShouldBindJSON(&payload); err != nil {
-		resp.HandleError(ctx, http.StatusBadRequest, 1, "请提供正确的用户名和密码", nil)
+		resp.HandleError(ctx, http.StatusBadRequest, 1, "请提供正确的登录账号和密码", nil)
 		return
 	}
 	token, err := h.auth.Login(ctx.Request.Context(), strings.TrimSpace(payload.Username), payload.Password)
+	if errors.Is(err, service.ErrUnauthenticated) {
+		resp.HandleError(ctx, http.StatusUnauthorized, 1, "登录账号或密码错误", nil)
+		return
+	}
 	if err != nil {
 		h.handleAuthError(ctx, err)
 		return
@@ -167,7 +171,7 @@ func (h *AuthHandler) Menus(ctx *gin.Context) {
 
 func (h *AuthHandler) handleAuthError(ctx *gin.Context, err error) {
 	if errors.Is(err, service.ErrUnauthenticated) {
-		resp.HandleError(ctx, http.StatusUnauthorized, 1, "账号密码错误或登录已失效", nil)
+		resp.HandleError(ctx, http.StatusUnauthorized, 1, "登录已失效，请重新登录", nil)
 		return
 	}
 	h.logger.WithContext(ctx).Error("认证接口失败", zap.Error(err))

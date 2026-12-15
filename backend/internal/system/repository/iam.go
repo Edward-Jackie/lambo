@@ -27,7 +27,7 @@ func iamConflict(message string) error { return fmt.Errorf("%w: %s", model.ErrIA
 
 func iamDBError(err error) error {
 	if constraintError(err) != nil {
-		return iamConflict("编码、用户名或路由重复，或记录仍有关联")
+		return iamConflict("编码、登录账号或路由重复，或记录仍有关联")
 	}
 	return err
 }

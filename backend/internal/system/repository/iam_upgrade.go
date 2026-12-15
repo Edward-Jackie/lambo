@@ -94,7 +94,7 @@ func CheckUsernameUpgrade(ctx context.Context, db *gorm.DB) error {
 		return err
 	}
 	if duplicate {
-		return iamConflict("旧库存在重复用户名，请核对账号归属并处理重名后重试迁移")
+		return iamConflict("旧库存在重复的登录账号，请核对账号归属并处理重名后重试迁移")
 	}
 	return nil
 }

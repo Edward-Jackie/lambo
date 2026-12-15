@@ -95,10 +95,27 @@ func (r *systemUserRepository) GetSystemUser(ctx context.Context, id uint64) (*m
 	return &item, systemUserRepositoryError(err)
 }
 
+// 在 IAM 写锁内按唯一索引检查全局登录账号，编辑时排除自身。
+// 重名与角色、岗位等关联冲突分开处理，不依赖数据库驱动的报错文案。
+func checkUsernameUnique(tx *gorm.DB, username string, selfID uint64) error {
+	query := tx.Model(&model.SystemUser{}).Select("1").Where("username = ?", username)
+	if selfID != 0 {
+		query = query.Where("id <> ?", selfID)
+	}
+	var exists bool
+	if err := tx.Raw("SELECT EXISTS (?)", query).Scan(&exists).Error; err != nil {
+		return err
+	}
+	if exists {
+		return model.ErrUsernameExists
+	}
+	return nil
+}
+
 func (r *systemUserRepository) CreateSystemUser(ctx context.Context, item *model.SystemUser) error {
 	return r.iamWrite(ctx, func(tx *gorm.DB) error {
-		if !iamCodePattern.MatchString(item.Username) {
-			return iamInvalid("用户名仅支持字母开头的字母、数字、下划线和短横线")
+		if err := checkUsernameUnique(tx, item.Username, 0); err != nil {
+			return err
 		}
 		if err := tx.Create(item).Error; err != nil {
 			return err
@@ -123,15 +140,17 @@ func (r *systemUserRepository) UpdateSystemUser(ctx context.Context, id uint64, 
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(clause.Eq{Column: "id", Value: id}).First(&item).Error; err != nil {
 			return err
 		}
-		if !iamCodePattern.MatchString(*payload.Username) {
-			return iamInvalid("用户名格式无效")
-		}
 		var oldRoles []uint64
 		if err := tx.Model(&model.AccountRole{}).Where("account_id=?", id).Pluck("role_id", &oldRoles).Error; err != nil {
 			return err
 		}
 		if err := userRolesAllowed(tx, ctx, id, oldRoles, false); err != nil {
 			return err
+		}
+		if item.Username != *payload.Username {
+			if err := checkUsernameUnique(tx, *payload.Username, id); err != nil {
+				return err
+			}
 		}
 		// 使用字段白名单和 map 保留零值，缺省的可选字段写入 NULL；不修改只读字段。
 		// dept_id/postIds 缺省时保持原关联，避免尚未携带新字段的客户端误清空归属。

@@ -4,6 +4,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -21,7 +22,12 @@ const (
 var (
 	ErrSystemUserInvalid  = errors.New("参数无效")
 	ErrSystemUserNotFound = errors.New("记录不存在")
+	ErrUsernameRequired   = errors.New("请输入登录账号")
+	ErrUsernameInvalid    = errors.New("登录账号须以英文字母开头，只能包含英文字母、数字、下划线和短横线，长度为 1 至 64 个字符")
+	ErrUsernameExists     = errors.New("登录账号已存在")
 )
+
+var usernamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 
 type SystemUser struct {
 	// 兼容旧表非空列；权限迁移完成后不再使用此字段授权。
@@ -34,7 +40,7 @@ type SystemUser struct {
 	PostNames string   `json:"postNames" gorm:"-"`
 	DeptName  string   `json:"deptName" gorm:"-"`
 	ID        uint64   `json:"id" gorm:"primaryKey"`
-	// 用户名
+	// 登录账号
 	Username string `json:"username" gorm:"column:username;not null;size:64;uniqueIndex:ux_lambo_accounts_username"`
 	// 姓名
 	RealName string `json:"realName" gorm:"column:real_name;not null;size:64;index"`
@@ -96,20 +102,16 @@ func (p *SystemUserPayload) Validate() error {
 		return invalid("缺少请求体")
 	}
 	if p.Username == nil {
-		return invalid("请提供用户名")
-	} else {
-
-		value := strings.TrimSpace(*p.Username)
-		p.Username = &value
-		if value == "" {
-			return invalid("请输入用户名")
-		}
-
-		if len(utf16.Encode([]rune(*p.Username))) > 64 {
-			return invalid("用户名超出最大长度")
-		}
-
+		return ErrUsernameRequired
 	}
+	username := strings.TrimSpace(*p.Username)
+	if username == "" {
+		return ErrUsernameRequired
+	}
+	if !usernamePattern.MatchString(username) {
+		return ErrUsernameInvalid
+	}
+	p.Username = &username
 	if p.RealName == nil {
 		return invalid("请提供姓名")
 	} else {
@@ -174,11 +176,11 @@ func (p *SystemUserQuery) Validate() error {
 		value := strings.TrimSpace(*p.Username)
 		p.Username = &value
 		if value == "" {
-			return invalid("请输入用户名")
+			return invalid("请输入登录账号")
 		}
 
 		if len(utf16.Encode([]rune(*p.Username))) > 64 {
-			return invalid("用户名超出最大长度")
+			return invalid("登录账号超出最大长度")
 		}
 
 	}

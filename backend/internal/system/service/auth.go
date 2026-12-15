@@ -18,7 +18,7 @@ import (
 	"gorm.io/gorm"
 )
 
-var ErrUnauthenticated = errors.New("账号密码错误或会话已过期")
+var ErrUnauthenticated = errors.New("登录账号或密码错误，或会话已过期")
 
 type AuthService struct {
 	repository *repository.AuthRepository
@@ -88,7 +88,7 @@ func NewAuthService(repo *repository.AuthRepository, conf *viper.Viper) (*AuthSe
 				return nil, err
 			}
 			if len(username) > 64 {
-				return nil, fmt.Errorf("初始化账号 %s 用户名不能超过 64 字节", seed.key)
+				return nil, fmt.Errorf("初始化 %s 的登录账号不能超过 64 字节", seed.key)
 			}
 			hash, err := hashAccountPassword(conf.GetString("bootstrap." + seed.key + "_password"))
 			if err != nil {
