@@ -91,6 +91,21 @@ function createRequestClient(baseURL: string, options?: RequestClientOptions) {
     }),
   );
 
+  // 下载失败时服务端仍返回 JSON，先解码错误消息再交由统一提示处理。
+  client.addResponseInterceptor({
+    rejected: async (error) => {
+      const data = error?.response?.data;
+      if (data instanceof Blob && data.type.includes('json') && data.size < 64 * 1024) {
+        try {
+          error.response.data = JSON.parse(await data.text());
+        } catch {
+          // 非法响应沿用原始状态码提示。
+        }
+      }
+      throw error;
+    },
+  });
+
   // 通用的错误处理,如果没有进入上面的错误处理逻辑，就会进入这里
   client.addResponseInterceptor(
     errorMessageResponseInterceptor((msg: string, error) => {
