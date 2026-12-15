@@ -200,6 +200,9 @@ func (r *systemRoleRepository) DeleteSystemRole(ctx context.Context, id uint64) 
 		if err := tx.Where("role_id=?", id).Delete(&model.RoleDelegableMenu{}).Error; err != nil {
 			return err
 		}
+		if err := tx.Where("role_id=?", id).Delete(&model.RoleDept{}).Error; err != nil {
+			return err
+		}
 		return tx.Delete(&item).Error
 	})
 }

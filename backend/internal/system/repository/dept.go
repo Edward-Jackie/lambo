@@ -258,6 +258,11 @@ func (r *systemDeptRepository) DeleteSystemDept(ctx context.Context, id uint64) 
 		if members > 0 {
 			return iamConflict("部门仍有成员，请先调整成员归属")
 		}
+		// 兼容旧库，仅清理当前部门中角色已删除的关联。停用角色仍占用部门。
+		roles := tx.Model(&model.SystemRole{}).Select("id")
+		if err := tx.Where("dept_id=? AND role_id NOT IN (?)", id, roles).Delete(&model.RoleDept{}).Error; err != nil {
+			return err
+		}
 		var scopeRefs int64
 		if err := tx.Model(&model.RoleDept{}).Where("dept_id=?", id).Count(&scopeRefs).Error; err != nil {
 			return err
