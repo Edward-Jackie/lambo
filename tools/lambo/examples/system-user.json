@@ -8,7 +8,7 @@
   "fields": [
     {
       "name": "username",
-      "label": "用户名",
+      "label": "登录账号",
       "type": "string",
       "required": true,
       "search": true,

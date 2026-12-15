@@ -46,7 +46,7 @@
 
 | 接口 | 管理内容 |
 | --- | --- |
-| `/api/system/users`、`/:id` | 分页查询、新增、详情、编辑、删除；角色通过 `roleIds` 分配；可筛选用户名、姓名、启停和角色 |
+| `/api/system/users`、`/:id` | 分页查询、新增、详情、编辑、删除，角色通过 `roleIds` 分配，可筛选登录账号、姓名、启停和角色 |
 | `POST /api/system/users/:id/password` | 重置密码，单独检查 `system:user:password`，撤销该账号会话 |
 | `/api/system/roles`、`/:id` | 角色增删改查、启停；通过 `menuIds` 配置执行权限，使用可选的 `delegableMenuIds` 配置委派权限，自动补齐上级菜单 |
 | `/api/system/menus`、`/:id` | 菜单增删改查、类型与启停筛选；目录、页面、按钮关系校验 |

@@ -83,7 +83,7 @@ docker compose -f deploy/compose.yaml down
 | `data.postgres.dsn` | 必填；公开配置留空，由 `LAMBO_POSTGRES_DSN` 或私有配置注入 |
 | `log.log_level` | 必填，`debug` / `info` / `warn` / `error` |
 | `log.encoding` | 必填，`console` / `json` |
-| `bootstrap.*` | 默认用户名为 `admin` 和 `reader`，两个初始密码均为 `12345678`。自定义密码至少 8 个字符 |
+| `bootstrap.*` | 默认登录账号为 `admin` 和 `reader`，两个初始密码均为 `12345678`。自定义密码至少 8 个字符 |
 
 本项目数据库连接以单个 DSN 提供，没有 `host` / `port` / `user` / `dbname` 这类独立键。本地开发示例（保存为已忽略的 `deploy/backend.local.yml`，不含任何真实凭据）：
 
@@ -117,7 +117,20 @@ log:
 
 迁移文件位于 `backend/migrations/`，命名 `<版本号>_<名称>.up.sql` / `.down.sql`。`migrate` 子命令按版本号升序执行 `.up.sql`，用 `schema_migrations(version, applied_at)` 记录已应用版本，已应用的版本自动跳过（幂等）；数据库中出现目录里没有的版本，或跳过中间版本，都会报错并停止。实现未引入第三方迁移库。
 
-新建的空库也可以不经过迁移器，直接用 psql 执行 [docs/sql/postgresql/init.sql](../docs/sql/postgresql/init.sql)。它由同一批版本迁移的建表语句按模块拼接而成，在一个事务内建好全部表与索引、登记版本 1–5，并写入角色、基础菜单骨架和字典数据。执行后仍需运行 `lambo db init` 创建初始账号并补齐按钮、授权和模块页面。需要按模块分步执行时，按 `platform.sql`、`system.sql`、`business.sql` 的顺序，各自加上 `-1` 参数放入单个事务执行。
+新建的空库也可以不经过迁移器，直接用 psql 执行 [docs/sql/postgresql/init.sql](../docs/sql/postgresql/init.sql)。它由同一批版本迁移的建表语句按模块拼接而成，在一个事务内建好全部表与索引、登记版本 1–6，并写入角色、基础菜单骨架和字典数据。执行后仍需运行 `lambo db init` 创建初始账号并补齐按钮、授权和模块页面。需要按模块分步执行时，按 `platform.sql`、`system.sql`、`business.sql` 的顺序，各自加上 `-1` 参数放入单个事务执行。
+
+### 升级前核对姓名
+
+版本 6 为 `lambo_accounts.real_name` 增加唯一索引。已有库先运行以下只读查询，检查所有账号（含停用用户）是否有重复姓名。
+
+```sql
+SELECT real_name, COUNT(*) AS account_count
+FROM lambo_accounts
+GROUP BY real_name
+HAVING COUNT(*) > 1;
+```
+
+若有结果，先按登录账号核实人员归属，通过原有用户管理页面更正重名记录，确认查询结果为空再升级。仍有重名时迁移会停止，原记录保留，不会自动合并、改名或删除用户。
 
 ### 生产迁移步骤
 
