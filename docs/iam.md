@@ -26,19 +26,46 @@
 
 ## 初始化数据
 
-稳定数据放在 `backend/internal/system/repository/seed/iam.sql`，由 `InitializeIAM` 在首次数据库初始化时嵌入执行，整体包在一个事务里并持有 advisory lock，只跑一次（`rbac-v1` 标记），不会在后续启动恢复人工撤销的授权。
+完整入口是 `lambo db init`。它先执行版本迁移，再用单独的事务初始化账号、IAM、字典与菜单。种子安装失败时，该事务回滚，已经成功的版本迁移保留。修复后先核对版本记录，再重试初始化。
 
-脚本写入角色和菜单骨架（目录、页面），使用 PostgreSQL 序列分配 ID 并建立父子关系。按钮由页面权限前缀从权限目录派生，管理员密码在运行时哈希。内置只读角色可从业务管理进入分类页查询。
+首次初始化时，[InitializeIAM](../backend/internal/system/repository/iam_seed.go) 读取[角色与菜单骨架](../backend/internal/system/repository/seed/iam.sql)，按已注册的页面权限前缀派生按钮，将执行权限写入 `lambo_role_menus`，并用 `rbac-v1` 标记完成。内置 `admin` 角色获得初始目录、页面和按钮。`reader` 默认可从业务管理进入分类页查询。管理员也要经过实际授权检查，不能凭角色名跳过鉴权。
 
 已初始化的旧库使用 `rbac-sequences-v2` 记录一次性序列升级。升级仅前移落后的角色、菜单序列，保留原 ID 和授权。自动迁移在创建用户名唯一索引前检查重名账号。遇到重名时先核对账号归属，再处理数据并重试。
 
 `sidebar-directories-v1` 将仍在根级且路径、权限码与内置定义一致的页面移入新目录，只为原有页面角色补齐所需目录权限。页面和按钮沿用原 ID。管理员调整过父目录、停用或删除的页面保留原决定，重复初始化保留后续的人工移动和排序。旧库接近 1000 项上限且空间不足时，升级会记录提示，保留原导航。腾出新目录所需空间后，重新初始化即可完成升级。
 
-`TestSeedSQLSplitsStatementsAndMatchesPermissionCatalog` 检查脚本可被正确拆分，且其中的页面权限码都存在于权限目录。新增系统模块时需要同步更新这份 SQL 与 `PermissionCatalog`。
+### 新模块和已有库
 
-业务模块的第三版种子由 `lambo db seed <名称>` 显式安装。生成的 SQL 文件附带模块定义及预览 SQL，命令通过当前项目后端校验 Wire 注册、路由、权限和菜单上限，并在同一事务内创建页面和按钮、授权给管理员、撤销受影响会话并记录安装。
+`lambo db init` 扫描 `backend/internal/system/seed/` 和 `backend/internal/business/seed/`。两域的菜单文件不能同名。`*_dict.sql` 按字典处理，模块名避免以 `-dict` 或 `_dict` 结尾。普通模块走自己的种子与 Wire 注册。只有改动内置 IAM 骨架时，才需要同步核对 `iam.sql`、`PermissionCatalog` 和骨架测试。
+
+| 操作 | 实际效果 |
+| --- | --- |
+| `lambo db seed category --dry-run` | 打印种子原文，无法据此判断 Wire、菜单冲突或数据库授权 |
+| `lambo db seed category` | 已完成 IAM 初始化后，单独处理分类菜单，不创建业务表、不安装字典 |
+| `lambo db init` | 应用版本迁移，初始化账号和 IAM，再统一安装全部种子 |
+| 执行 [PostgreSQL 汇总 SQL](sql/postgresql/init.sql) | 写表结构、版本登记、基础角色和菜单骨架、字典。仍需 `lambo db init` 补齐账号、侧栏、按钮与角色授权 |
+
+[第三版菜单种子](../tools/lambo/tpl/create/menu.sql.tpl)的前两行提供格式和模块定义，后面的 SQL 用于预览，直接执行会主动报错。后端通过 [Wire 权限目录](../backend/cmd/server/wire/providers.go) 查找页面及实际动作，再由 [ApplyMenuSeed](../backend/internal/system/repository/menu_seed.go) 校验父目录、路由、组件、权限和菜单数量。新装普通生成模块的查询权限对应一个页面，新增、编辑、删除、导入、导出对应五个按钮，默认授予启用的 `admin` 角色。授权变化后受影响用户重新登录。
+
+旧库中已注册的普通页面可通过 `menu-xlsx-v1` 标记的一次性升级补建缺少的导入、导出按钮。仅当启用的 `admin` 仍持有该页面时，才为它授予新建的按钮。已有按钮的撤权不恢复，已删除的页面不重建。声明了自定义 `path` 的组合页不走此补授分支，需要按实际页面单独核查和迁移。
 
 重跑保留已安装模块的菜单与授权，包含已删除的初始系统菜单和分类菜单。路径或权限冲突会返回错误，修正冲突后可重试。旧库缺少足够安装历史时，核对模块从未安装后才使用 `--new`。已识别的安装记录仍优先，`--new` 不会覆盖它。
+
+### 核对角色授权
+
+以分类为例，以下只读查询列出每个权限绑定的角色。新库预期有六个不同权限码，`admin` 持有全部六项，`reader` 仅持有 `catalog:category:query`。已有库按角色矩阵判断，不能以新库默认值覆盖人工调整。
+
+```sql
+SELECT m.kind, m.name, m.permission, m.enabled AS menu_enabled,
+       r.code AS role_code, r.enabled AS role_enabled
+FROM system_menu m
+LEFT JOIN lambo_role_menus rm ON rm.menu_id = m.id
+LEFT JOIN system_role r ON r.id = rm.role_id
+WHERE m.permission LIKE 'catalog:category:%'
+ORDER BY m.permission, r.code;
+```
+
+上表只看角色直接拥有的执行权。继续核对账号绑定、祖先菜单是否启用及角色数据范围。重新登录后比对 `GET /api/menu/all` 和 `GET /api/auth/codes`，再用同一身份直接调用受限接口。委派权单独记录在 `lambo_role_delegable_menus`，不会自动变成该人的操作权限。
 
 ## 部门、岗位与数据范围
 
@@ -66,11 +93,11 @@
 
 ### 后端过滤
 
-`repository.ApplyDataScope` 是统一的 repository 层过滤入口：
+普通生成模块配置 `dataScope` 后使用 [ApplyCRUDScope 与 CRUDOwnership](../backend/internal/system/repository/crud_scope.go)。查询、导出、删除分别按各自权限码取范围，新增和导入由后端关联创建人与部门。未配置 `dataScope` 的普通模块没有这层行过滤。手写仓储在核对当前动作和身份后，可按实际归属列使用 `ApplyDataScope`。
 
 ```go
 db := r.db.WithContext(ctx).Model(&bizmodel.Category{})
-db, err := repository.ApplyDataScope(ctx, db, "dept_id", "owner_id")
+db, err := repository.ApplyDataScope(ctx, db, "dept_id", "created_by")
 if err != nil {
     return nil, err
 }

@@ -25,7 +25,7 @@
 | `docs/contracts/<名称>.json` | Domain 契约唯一真源，业务语义只在这里维护 | 可写，变更后必须重新 draft/review/freeze |
 | `docs/blueprints/<名称>/draft.md` | 人类可读设计草图，含字段、枚举、状态流转、接口、验收场景、能力缺口与生成预览 | 生成物，不手改 |
 | `tools/lambo/.artifacts/<名称>/draft.html` | 离线审阅页面，展示同版契约、主体权限、可展开流转、可筛选字段、冗余与升级方案 | 由 `draft` 或 `preview` 刷新 |
-| `docs/blueprints/<名称>/schema.json` | 生成器可消费的 Schema 投影，引用契约版本与摘要 | 生成物 |
+| `docs/blueprints/<名称>/schema.json` | 蓝图内部投影，带契约版本和摘要。由 `blueprint generate` 使用，不能直接传给 `create --schema` 或 Studio | 生成物 |
 | `docs/blueprints/<名称>/review.json` | 第一次审核的结构化结论（通过/需修订、阻断项、六维覆盖） | 生成物 |
 | `docs/blueprints/<名称>/codemap.md` | Codemap 设计态与实现导航，实现锚点待业务接线后回填 | 生成物 + 人工回填 |
 | `docs/blueprints/<名称>/frozen.json` | 候选快照：契约原文、Schema、工具版本、审核结论 | 只读快照 |
@@ -34,8 +34,11 @@
 
 ## 使用示例
 
+查看已有分类示例时，使用 `lambo blueprint preview category --open` 和 `lambo blueprint status category` 即可。以下是修改契约并进入新一轮审核时的命令，重新起草会使旧审核和冻结失效。
+
 ```bash
 lambo blueprint draft category --open
+# 根据该版契约和草图展示开发图，解决影响权限、交互和数据的分歧
 lambo blueprint review category
 lambo blueprint freeze category
 lambo blueprint generate category --dry-run
@@ -43,7 +46,7 @@ lambo blueprint generate category
 lambo blueprint status category
 ```
 
-- `draft` 只写设计文档，不写任何业务代码；重新执行 `draft` 会让旧的审核与冻结结论失效。
+- `draft` 只写设计文档。契约中的 `actions` 或 `transactionRules` 只要有一项非空，生成时就会跳过普通 CRUD，改为输出契约产物与流程骨架。声明了组合页时还会处理对应路由与菜单种子。业务动作、事务与数据范围需手写并实测。
 - 已冻结或只需查看时用 `lambo blueprint preview category --open`。它从当前契约和发布基线生成 HTML，只写本地展示文件。macOS 和有桌面的 Linux 支持 `--open`，也可以直接打开命令打印的路径。
 - `review` 未通过时不能冻结；`generate` 要求冻结快照、契约摘要一致且无破坏性漂移。
 - `--dry-run` 只预览，`--check` 核对契约专属生成区；显式声明组合页时还检查其路由、种子与组件。业务行为由角色和真实数据库验收。
@@ -84,7 +87,7 @@ lambo blueprint status category
 
 - 契约包含字段、具名枚举、动作与状态流转、权限、数据范围与验收场景。`type: enum` 的字段引用枚举定义，选项、查询筛选与回显复用同一份成员。
 - 已使用的存储值优先维持稳定。改号或删除会触发破坏性升级审核。中文名称、色调与排序变化不改变存储语义，停用成员仍可回显历史值。
-- 普通 CRUD 契约复用现有 `lambo create` 模板生成前后端起始代码；含状态动作的契约**不生成**普通 CRUD，只生成具名枚举、字典数据、前端类型与流程领域骨架，避免产出允许任意状态写入的错误代码。
+- 普通 CRUD 契约复用 `lambo create` 模板生成前后端起始代码。声明状态动作或事务规则的契约走流程骨架，状态必须通过专用动作写入。组合页面按上面的使用示例单独核对路由和菜单。
 - 生成结果是起始代码。动作的状态/权限/数据范围校验、事务条件更新、并发冲突、提交后刷新等仍是手写任务，已列入草图第 8 节与 Codemap 缺口。
 - 字典数据写入 `backend/internal/<domain>/seed/<名称>_dict.sql`，表名与列名以后端字典模型为准，需通过数据库种子入口执行。
 
