@@ -1,5 +1,6 @@
 import type { SystemMenuApi } from './system-menu';
 import type { SystemRoleApi } from './system-role';
+
 import { requestClient } from '#/api/request';
 
 export interface ManagementOptions {
@@ -16,6 +17,7 @@ export function getManagementOptions() {
 }
 export interface MenuNode extends SystemMenuApi.Row {
   children?: MenuNode[];
+  disabled?: boolean;
 }
 export function menuTree(items: SystemMenuApi.Row[], parentId = 0): MenuNode[] {
   return items

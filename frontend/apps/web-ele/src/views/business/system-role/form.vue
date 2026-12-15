@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import type { MenuNode } from '#/api/business/management';
 import type { SystemRoleApi } from '#/api/business/system-role';
 
 import { computed, ref } from 'vue';
@@ -10,14 +11,13 @@ import {
   ElDescriptions,
   ElDescriptionsItem,
   ElMessage,
-  ElTree,
-  ElTabs,
   ElTabPane,
+  ElTabs,
+  ElTree,
 } from 'element-plus';
 
-import { getManagementOptions, menuTree } from '#/api/business/management';
-import type { MenuNode } from '#/api/business/management';
 import { useVbenForm } from '#/adapter/form';
+import { getManagementOptions, menuTree } from '#/api/business/management';
 import {
   createSystemRole,
   getSystemRole,
@@ -58,13 +58,15 @@ const delegatedNames = computed(() =>
 function flattenMenus(items: MenuNode[]): MenuNode[] {
   return items.flatMap((item) => [item, ...flattenMenus(item.children ?? [])]);
 }
-const detailTree = computed(() =>
-  menuTree(
-    flattenMenus(treeData.value).filter((item) =>
-      selectedMenus.value.includes(item.id),
-    ),
-  ),
+const grantedMenus = computed(() => {
+  const ids = new Set(selectedMenus.value);
+  return flattenMenus(treeData.value).filter((item) => ids.has(item.id));
+});
+// 执行权限与页面计数均按权限码统计，目录只参与菜单展示。
+const executionCount = computed(
+  () => grantedMenus.value.filter((item) => item.permission).length,
 );
+const detailTree = computed(() => menuTree(grantedMenus.value));
 
 const [Form, formApi] = useVbenForm<SystemRoleApi.Payload>({
   schema: getFormSchema(),
@@ -90,17 +92,20 @@ const [Drawer, drawerApi] = useVbenDrawer<DrawerData>({
         options.menus.map((menu) => ({
           ...menu,
           disabled:
-            !!menu.permission &&
-            !(options.grantableCodes ?? options.grantedCodes).includes(
-              menu.permission,
-            ),
+            !menu.enabled ||
+            (!!menu.permission &&
+              !(options.grantableCodes ?? options.grantedCodes).includes(
+                menu.permission,
+              )),
         })),
       );
       delegationData.value = menuTree(
         options.menus.map((menu) => ({
           ...menu,
           disabled:
-            !menu.permission || !options.grantedCodes.includes(menu.permission),
+            !menu.enabled ||
+            !menu.permission ||
+            !options.grantedCodes.includes(menu.permission),
         })),
       );
       selectedDelegations.value = [];
@@ -184,23 +189,23 @@ defineExpose({ drawerApi });
       >
         {{ fieldText(field.name, record?.[field.name]) }}
       </ElDescriptionsItem>
-      <ElDescriptionsItem label="已授权菜单"
-        >{{ treeData.length ? selectedMenus.length : 0 }} 项</ElDescriptionsItem
-      >
-      <ElDescriptionsItem label="可委派权限">{{
-        delegatedNames.join('、') || '无'
-      }}</ElDescriptionsItem>
+      <ElDescriptionsItem label="已授权菜单">
+        {{ grantedMenus.length }} 项
+      </ElDescriptionsItem>
+      <ElDescriptionsItem label="可委派权限">
+        {{ delegatedNames.join('、') || '无' }}
+      </ElDescriptionsItem>
     </ElDescriptions>
     <template v-else>
       <ElAlert
         class="mb-4"
-        title="授权或启停变更后，关联用户需重新登录。勾选操作时会自动补齐上级目录和页面。"
+        title="勾选页面只选中查询权限。「全选本页」同时选中可授权的按钮。变更授权或启停状态后，关联用户需重新登录。"
         type="info"
         :closable="false"
       />
       <Form />
       <ElTabs v-model="grantTab" class="mt-3">
-        <ElTabPane :label="`执行权限 (${selectedMenus.length})`" name="execute">
+        <ElTabPane :label="`执行权限 (${executionCount})`" name="execute">
           <PermissionTree
             v-model="selectedMenus"
             :nodes="treeData"
