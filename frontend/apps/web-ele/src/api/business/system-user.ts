@@ -5,6 +5,7 @@ export namespace SystemUserApi {
   export type ID = number;
 
   export interface Row {
+    version: number;
     roleIds: number[];
     roleNames: string;
     id: ID;
@@ -59,7 +60,7 @@ export function createSystemUser(data: SystemUserApi.Payload) {
 
 export function updateSystemUser(
   id: SystemUserApi.ID,
-  data: SystemUserApi.Payload,
+  data: SystemUserApi.Payload & { version: number },
 ) {
   return requestClient.put<SystemUserApi.Row>(
     `${baseURL}/${encodeURIComponent(String(id))}`,

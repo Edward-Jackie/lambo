@@ -23,6 +23,7 @@ import {
   getSystemRole,
   updateSystemRole,
 } from '#/api/business/system-role';
+import { isEditConflict } from '#/api/core/user';
 
 import { fields, fieldText, getFormSchema, title } from './data';
 import PermissionTree from './permission-tree.vue';
@@ -37,6 +38,7 @@ const emit = defineEmits<{ success: [] }>();
 const record = ref<SystemRoleApi.Row>();
 const mode = ref<DrawerData['mode']>('create');
 const loadError = ref(false);
+const stale = ref(false);
 const recordID = ref<SystemRoleApi.ID>();
 const drawerTitle = computed(
   () =>
@@ -84,6 +86,7 @@ const [Drawer, drawerApi] = useVbenDrawer<DrawerData>({
     recordID.value = data?.id;
     record.value = undefined;
     loadError.value = false;
+    stale.value = false;
     drawerApi.setState({ loading: true, showConfirmButton: false });
     try {
       const options = await getManagementOptions();
@@ -154,16 +157,22 @@ const [Drawer, drawerApi] = useVbenDrawer<DrawerData>({
         remark: values.remark === '' ? undefined : (values.remark ?? undefined),
       };
       if (mode.value === 'edit') {
-        if (recordID.value === undefined) throw new Error('缺少记录 ID');
-        await updateSystemRole(recordID.value, payload);
+        if (!record.value) throw new Error('缺少角色详情');
+        await updateSystemRole(record.value.id, {
+          ...payload,
+          version: record.value.version,
+        });
       } else {
         await createSystemRole(payload);
       }
       ElMessage.success('保存成功');
       drawerApi.close();
       emit('success');
-    } catch {
-      // 请求客户端已显示错误，保留表单供用户修改或重试。
+    } catch (error) {
+      if (isEditConflict(error)) {
+        stale.value = true;
+        drawerApi.setState({ showConfirmButton: false });
+      }
     } finally {
       saving = false;
       drawerApi.unlock();
@@ -198,6 +207,14 @@ defineExpose({ drawerApi });
     </ElDescriptions>
     <template v-else>
       <ElAlert
+        v-if="stale"
+        class="mb-4"
+        title="角色信息已更新。当前输入已保留，请核对后关闭并重新打开编辑。"
+        type="warning"
+        :closable="false"
+      />
+      <ElAlert
+        v-else
         class="mb-4"
         title="勾选页面只选中查询权限。「全选本页」同时选中可授权的按钮。变更授权或启停状态后，关联用户需重新登录。"
         type="info"

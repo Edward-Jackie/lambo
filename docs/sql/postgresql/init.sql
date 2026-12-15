@@ -1,7 +1,7 @@
 -- Lambo PostgreSQL 全量初始化脚本（platform → system → business）
 --
 -- 本文件是总入口，内容依次取自 platform.sql、system.sql、business.sql，
--- 在一个事务内执行，任一语句失败即全部回滚。执行后 schema_migrations 登记版本 1–6，
+-- 在一个事务内执行，任一语句失败即全部回滚。执行后 schema_migrations 登记版本 1–7，
 -- 等价于逐版本执行 backend/migrations。
 --
 -- 由 tools/sql/build_init_sql.py 从 backend/migrations 的建表语句和 backend/internal 下的种子文件原样拼接，
@@ -38,7 +38,8 @@ VALUES
     (3, CURRENT_TIMESTAMP),
     (4, CURRENT_TIMESTAMP),
     (5, CURRENT_TIMESTAMP),
-    (6, CURRENT_TIMESTAMP)
+    (6, CURRENT_TIMESTAMP),
+    (7, CURRENT_TIMESTAMP)
 ON CONFLICT (version) DO NOTHING;
 
 -- ═══ 系统模块 ═══
@@ -63,6 +64,8 @@ CREATE INDEX IF NOT EXISTS idx_lambo_accounts_enabled ON lambo_accounts (enabled
 -- 来自版本 000006。
 CREATE UNIQUE INDEX IF NOT EXISTS ux_lambo_accounts_real_name ON lambo_accounts (real_name);
 DROP INDEX IF EXISTS idx_lambo_accounts_real_name;
+-- 来自版本 000007。
+ALTER TABLE lambo_accounts ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;
 
 -- 会话：仅持久化令牌摘要。
 CREATE TABLE IF NOT EXISTS lambo_sessions (
@@ -106,6 +109,8 @@ CREATE TABLE IF NOT EXISTS system_role (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_system_role_code ON system_role (code);
 CREATE INDEX IF NOT EXISTS idx_system_role_name ON system_role (name);
 CREATE INDEX IF NOT EXISTS idx_system_role_enabled ON system_role (enabled);
+-- 来自版本 000007。
+ALTER TABLE system_role ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;
 
 CREATE TABLE IF NOT EXISTS system_menu (
     id BIGSERIAL PRIMARY KEY,

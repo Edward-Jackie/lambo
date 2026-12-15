@@ -35,6 +35,8 @@ CREATE INDEX IF NOT EXISTS idx_lambo_accounts_enabled ON lambo_accounts (enabled
 -- 来自版本 000006。
 CREATE UNIQUE INDEX IF NOT EXISTS ux_lambo_accounts_real_name ON lambo_accounts (real_name);
 DROP INDEX IF EXISTS idx_lambo_accounts_real_name;
+-- 来自版本 000007。
+ALTER TABLE lambo_accounts ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;
 
 -- 会话：仅持久化令牌摘要。
 CREATE TABLE IF NOT EXISTS lambo_sessions (
@@ -78,6 +80,8 @@ CREATE TABLE IF NOT EXISTS system_role (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_system_role_code ON system_role (code);
 CREATE INDEX IF NOT EXISTS idx_system_role_name ON system_role (name);
 CREATE INDEX IF NOT EXISTS idx_system_role_enabled ON system_role (enabled);
+-- 来自版本 000007。
+ALTER TABLE system_role ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;
 
 CREATE TABLE IF NOT EXISTS system_menu (
     id BIGSERIAL PRIMARY KEY,

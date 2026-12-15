@@ -25,6 +25,23 @@ func textValue(value *string) string {
 func iamInvalid(message string) error  { return fmt.Errorf("%w: %s", model.ErrIAMInvalid, message) }
 func iamConflict(message string) error { return fmt.Errorf("%w: %s", model.ErrIAMConflict, message) }
 
+// 旧客户端未传版本时只匹配初始版本，禁止无条件覆盖已修改的记录。
+// 必须在 IAM 写事务内调用，关联变更失败时版本随主表一起回滚。
+func updateIAMVersion(tx *gorm.DB, item any, id, expected uint64, values map[string]any) error {
+	if expected == 0 {
+		expected = 1
+	}
+	values["version"] = gorm.Expr("version + 1")
+	result := tx.Model(item).Where("id = ? AND version = ?", id, expected).Updates(values)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return model.ErrEditConflict
+	}
+	return nil
+}
+
 func iamDBError(err error) error {
 	if constraintError(err) != nil {
 		return iamConflict("编码、登录账号或路由重复，或记录仍有关联")

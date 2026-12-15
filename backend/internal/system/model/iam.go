@@ -8,6 +8,7 @@ import (
 var (
 	ErrIAMInvalid   = errors.New("权限配置无效")
 	ErrIAMConflict  = errors.New("配置冲突")
+	ErrEditConflict = errors.New("数据已被更新，请重新加载后再保存")
 	ErrIAMForbidden = errors.New("操作超出当前授权权限或数据范围")
 )
 

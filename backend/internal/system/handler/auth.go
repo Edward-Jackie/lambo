@@ -118,7 +118,8 @@ func (h *AuthHandler) Info(ctx *gin.Context) {
 		}
 	}
 	resp.HandleSuccess(ctx, gin.H{
-		"userId": strconv.FormatUint(account.ID, 10), "username": account.Username,
+		"version": account.Version,
+		"userId":  strconv.FormatUint(account.ID, 10), "username": account.Username,
 		"realName": account.RealName, "roles": roles, "avatar": profile.Avatar, "email": profile.Email, "introduction": profile.Introduction,
 		"homePath": home, "desc": "Lambo 管理后台", "token": "",
 	})

@@ -12,6 +12,7 @@ const (
 // 数据范围相关字段是 loadAccess 在鉴权时计算出的内存投影（gorm:"-"），
 // 不参与迁移与扫描；持久化由 SystemUser 的 dept_id 列负责。
 type Account struct {
+	Version      uint64 `json:"version" gorm:"not null;default:1"`
 	ID           uint64 `gorm:"primaryKey"`
 	Username     string `gorm:"size:64;not null;uniqueIndex:ux_lambo_accounts_username"`
 	PasswordHash string `gorm:"size:100;not null" json:"-"`

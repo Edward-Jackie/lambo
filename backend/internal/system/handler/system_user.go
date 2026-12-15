@@ -146,6 +146,10 @@ func (h *SystemUserHandler) decodeSystemUserPayload(ctx *gin.Context) (model.Sys
 	var payload model.SystemUserPayload
 	for name, value := range fields {
 		switch name {
+		case "version":
+			if ctx.Request.Method != http.MethodPut || json.Unmarshal(value, &payload.Version) != nil || payload.Version == 0 {
+				return model.SystemUserPayload{}, invalid
+			}
 		case "username":
 			if err := json.Unmarshal(value, &payload.Username); err != nil {
 				return model.SystemUserPayload{}, invalid

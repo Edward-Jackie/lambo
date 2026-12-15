@@ -18,17 +18,13 @@ func (r *AuthRepository) Profile(ctx context.Context, id uint64) (model.AccountP
 	return profile, err
 }
 
-func (r *AuthRepository) SaveProfile(ctx context.Context, name string, p model.AccountProfile) error {
+func (r *AuthRepository) SaveProfile(ctx context.Context, version uint64, name string, p model.AccountProfile) error {
 	return r.withIAMLock(ctx, func(tx *gorm.DB) error {
 		if err := checkAccountUnique(tx, p.AccountID, "", name); err != nil {
 			return err
 		}
-		result := tx.Model(&model.Account{}).Where("id=? AND enabled=?", p.AccountID, true).Update("real_name", name)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return model.ErrIAMForbidden
+		if err := updateIAMVersion(tx.Where("enabled = ?", true), &model.Account{}, p.AccountID, version, map[string]any{"real_name": name}); err != nil {
+			return err
 		}
 		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "account_id"}}, DoUpdates: clause.AssignmentColumns([]string{"email", "introduction", "avatar"})}).Create(&p).Error
 	})

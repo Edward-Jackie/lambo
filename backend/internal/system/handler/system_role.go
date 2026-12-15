@@ -172,6 +172,10 @@ func (h *SystemRoleHandler) decodeSystemRolePayload(ctx *gin.Context) (model.Sys
 	var payload model.SystemRolePayload
 	for name, value := range fields {
 		switch name {
+		case "version":
+			if ctx.Request.Method != http.MethodPut || json.Unmarshal(value, &payload.Version) != nil || payload.Version == 0 {
+				return model.SystemRolePayload{}, invalid
+			}
 		case "code":
 			if err := json.Unmarshal(value, &payload.Code); err != nil {
 				return model.SystemRolePayload{}, invalid

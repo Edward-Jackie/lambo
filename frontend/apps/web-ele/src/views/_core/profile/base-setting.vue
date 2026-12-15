@@ -12,12 +12,13 @@ import {
 
 import {
   getAccountFieldError,
-  getUserInfoApi,
+  isEditConflict,
   saveProfileApi,
 } from '#/api/core/user';
 import { useAuthStore } from '#/store';
 
 const form = reactive({
+  version: 0,
   realName: '',
   email: '',
   introduction: '',
@@ -28,16 +29,20 @@ const nameError = ref('');
 const roles = ref('');
 const ready = ref(false);
 const busy = ref(false);
+const stale = ref(false);
 const auth = useAuthStore();
 async function load() {
-  const info = await getUserInfoApi();
+  const info = await auth.fetchUserInfo();
   Object.assign(form, {
+    version: info.version,
     realName: info.realName,
     email: info.email,
     introduction: info.introduction,
     avatar: info.avatar,
   });
   account.value = info.username;
+  stale.value = false;
+  nameError.value = '';
   roles.value = (info.roles ?? []).join('、');
   ready.value = true;
 }
@@ -87,7 +92,7 @@ async function selectAvatar(event: Event) {
   }
 }
 async function save() {
-  if (!ready.value || busy.value) return;
+  if (!ready.value || busy.value || stale.value) return;
   form.realName = form.realName.trim();
   if (!form.realName) {
     nameError.value = '请输入姓名';
@@ -97,9 +102,10 @@ async function save() {
   busy.value = true;
   try {
     await saveProfileApi({ ...form });
-    await auth.fetchUserInfo();
+    await load();
     ElMessage.success('个人资料已保存');
   } catch (error) {
+    stale.value = isEditConflict(error);
     const conflict = getAccountFieldError(error);
     if (conflict?.field === 'realName') nameError.value = conflict.message;
   } finally {
@@ -154,7 +160,16 @@ async function save() {
         show-word-limit
       />
     </ElFormItem>
-    <ElButton type="primary" native-type="submit" :loading="busy">
+    <ElFormItem v-if="stale">
+      资料已更新，请先核对输入。重新加载将放弃当前修改。
+      <ElButton type="primary" link @click="load">重新加载</ElButton>
+    </ElFormItem>
+    <ElButton
+      type="primary"
+      native-type="submit"
+      :disabled="stale"
+      :loading="busy"
+    >
       保存资料
     </ElButton>
   </ElForm>

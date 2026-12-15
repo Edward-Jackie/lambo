@@ -5,6 +5,7 @@ export namespace SystemRoleApi {
   export type ID = number;
 
   export interface Row {
+    version: number;
     dataScope: string;
     createdAt: string;
     menuIds: number[];
@@ -61,7 +62,7 @@ export function createSystemRole(data: SystemRoleApi.Payload) {
 
 export function updateSystemRole(
   id: SystemRoleApi.ID,
-  data: SystemRoleApi.Payload,
+  data: SystemRoleApi.Payload & { version: number },
 ) {
   return requestClient.put<SystemRoleApi.Row>(
     `${baseURL}/${encodeURIComponent(String(id))}`,

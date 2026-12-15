@@ -28,6 +28,9 @@ func (h *Handler) handleIAMError(ctx *gin.Context, err error) bool {
 		h.logger.WithContext(ctx).Warn("权限管理操作被拒绝", zap.Uint64("actorID", model.ActorID(ctx.Request.Context())), zap.String("method", ctx.Request.Method), zap.String("path", ctx.FullPath()), zap.Error(err))
 	}
 	switch {
+	case errors.Is(err, model.ErrEditConflict):
+		h.logger.WithContext(ctx).Warn("编辑版本已过期", zap.Uint64("actorID", model.ActorID(ctx.Request.Context())), zap.String("path", ctx.FullPath()), zap.String("id", ctx.Param("id")))
+		resp.HandleError(ctx, http.StatusConflict, 1, model.ErrEditConflict.Error(), gin.H{"field": "version"})
 	case errors.Is(err, model.ErrIAMInvalid):
 		resp.HandleError(ctx, 400, 1, err.Error(), nil)
 	case errors.Is(err, model.ErrIAMConflict):

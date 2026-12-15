@@ -4,6 +4,14 @@ import { isAxiosError } from '@vben/request';
 
 import { requestClient } from '#/api/request';
 
+export function isEditConflict(error: unknown) {
+  return (
+    isAxiosError<{ data?: { field?: string } }>(error) &&
+    error.response?.status === 409 &&
+    error.response.data?.data?.field === 'version'
+  );
+}
+
 // 用户管理与个人资料共用字段错误，其他错误由请求客户端统一提示。
 export function getAccountFieldError(error: unknown) {
   if (!isAxiosError<{ data?: { field?: string }; message?: string }>(error))
@@ -23,6 +31,7 @@ export async function getUserInfoApi() {
 }
 
 export interface ProfileFields {
+  version: number;
   realName: string;
   email: string;
   avatar: string;

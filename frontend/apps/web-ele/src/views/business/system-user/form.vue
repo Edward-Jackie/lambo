@@ -19,7 +19,7 @@ import {
   getSystemUser,
   updateSystemUser,
 } from '#/api/business/system-user';
-import { getAccountFieldError } from '#/api/core/user';
+import { getAccountFieldError, isEditConflict } from '#/api/core/user';
 
 import { fields, fieldText, getFormSchema, title } from './data';
 
@@ -33,6 +33,7 @@ const emit = defineEmits<{ success: [] }>();
 const record = ref<SystemUserApi.Row>();
 const mode = ref<ModalData['mode']>('create');
 const loadError = ref(false);
+const stale = ref(false);
 const recordID = ref<SystemUserApi.ID>();
 const titles = { create: '新增', detail: '详情', edit: '编辑' };
 const modalTitle = computed(() => `${titles[mode.value]} · ${title}`);
@@ -55,6 +56,7 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
     recordID.value = data?.id;
     record.value = undefined;
     loadError.value = false;
+    stale.value = false;
     modalApi.setState({ loading: true, confirmDisabled: true });
     try {
       // 详情模式不渲染编辑表单，不能等待它挂载后再加载记录。
@@ -108,8 +110,11 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
         remark: values.remark === '' ? undefined : (values.remark ?? undefined),
       };
       if (mode.value === 'edit') {
-        if (recordID.value === undefined) throw new Error('缺少记录 ID');
-        await updateSystemUser(recordID.value, payload);
+        if (!record.value) throw new Error('缺少用户详情');
+        await updateSystemUser(record.value.id, {
+          ...payload,
+          version: record.value.version,
+        });
       } else {
         await createSystemUser(payload);
       }
@@ -117,6 +122,11 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
       modalApi.close();
       emit('success');
     } catch (error) {
+      if (isEditConflict(error)) {
+        stale.value = true;
+        modalApi.setState({ confirmDisabled: true });
+        return;
+      }
       const conflict = getAccountFieldError(error);
       if (conflict) {
         await formApi.setFieldError(conflict.field, conflict.message);
@@ -155,7 +165,14 @@ const [Modal, modalApi] = useVbenModal<ModalData>({
     </ElDescriptions>
     <template v-else>
       <ElAlert
-        v-if="mode === 'edit'"
+        v-if="stale"
+        class="mb-4"
+        title="用户信息已更新。当前输入已保留，请核对后关闭并重新打开编辑。"
+        type="warning"
+        :closable="false"
+      />
+      <ElAlert
+        v-else-if="mode === 'edit'"
         class="mb-4"
         title="修改用户信息或角色后，该用户需重新登录。停用将立即阻止访问。"
         type="info"

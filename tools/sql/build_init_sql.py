@@ -23,7 +23,7 @@ SEEDS = ROOT / "backend/internal"
 TARGET = ROOT / "docs/sql/postgresql"
 IAM_SQL = SEEDS / "system/repository/seed/iam.sql"
 
-VERSIONS = [1, 2, 3, 4, 5, 6]
+VERSIONS = [1, 2, 3, 4, 5, 6, 7]
 
 # (分组标题, [表名])。顺序即输出顺序；版本 2–5 新增的表并入所属分组。
 SYSTEM_GROUPS = [
@@ -152,12 +152,12 @@ def schema_blocks():
         if version == 3:
             continue
         for block in chunks(version):
-            # 仅变更索引的迁移由首条建索引语句定位所属表。
-            index = re.match(r"CREATE (?:UNIQUE )?INDEX IF NOT EXISTS \w+ ON (\w+) ", block)
-            if index:
-                table = index.group(1)
+            # 后续的加列及索引迁移按顺序附在所属表后。
+            change = re.match(r"(?:CREATE (?:UNIQUE )?INDEX IF NOT EXISTS \w+ ON|ALTER TABLE) (\w+) ", block)
+            if change:
+                table = change.group(1)
                 if table not in pool:
-                    raise SystemExit(f"版本 {version} 为尚未建表的 {table} 创建索引")
+                    raise SystemExit(f"版本 {version} 试图修改尚未创建的表 {table}")
                 origin, previous = pool[table]
                 pool[table] = (origin, previous + f"-- 来自版本 {version:06d}。\n" + block)
                 continue

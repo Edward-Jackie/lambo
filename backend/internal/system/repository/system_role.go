@@ -113,7 +113,7 @@ func (r *systemRoleRepository) UpdateSystemRole(ctx context.Context, id uint64, 
 			"enabled": payload.Enabled,
 			"remark":  payload.Remark,
 		}
-		if err := tx.Model(&item).Updates(values).Error; err != nil {
+		if err := updateIAMVersion(tx, &item, id, payload.Version, values); err != nil {
 			return err
 		}
 		if err := setRoleMenus(tx, ctx, id, payload.MenuIDs); err != nil {
@@ -156,9 +156,10 @@ func (r *systemRoleRepository) SetSystemRoleStatus(ctx context.Context, id uint6
 		}
 		if role.Enabled != enabled {
 			previous := role.Enabled
-			if err := tx.Model(role).Update("enabled", enabled).Error; err != nil {
+			if err := updateIAMVersion(tx, role, id, role.Version, map[string]any{"enabled": enabled}); err != nil {
 				return err
 			}
+			role.Version++
 			if err := revokeRole(tx, id); err != nil {
 				return err
 			}

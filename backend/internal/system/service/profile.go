@@ -18,7 +18,7 @@ func (s *AuthService) Profile(ctx context.Context, id uint64) (model.AccountProf
 	return s.repository.Profile(ctx, id)
 }
 
-func (s *AuthService) SaveProfile(ctx context.Context, id uint64, name string, p model.AccountProfile) error {
+func (s *AuthService) SaveProfile(ctx context.Context, id, version uint64, name string, p model.AccountProfile) error {
 	name = strings.TrimSpace(name)
 	p.Email = strings.TrimSpace(p.Email)
 	if name == "" || utf8.RuneCountInString(name) > 64 || len(p.Email) > 254 || utf8.RuneCountInString(p.Introduction) > 500 {
@@ -45,7 +45,7 @@ func (s *AuthService) SaveProfile(ctx context.Context, id uint64, name string, p
 		}
 	}
 	p.AccountID = id
-	return s.repository.SaveProfile(ctx, name, p)
+	return s.repository.SaveProfile(ctx, version, name, p)
 }
 
 func (s *AuthService) ChangeOwnPassword(ctx context.Context, a *model.Account, old, next string) error {

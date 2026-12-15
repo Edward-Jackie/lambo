@@ -32,6 +32,8 @@ var (
 var usernamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 
 type SystemUser struct {
+	// 用户管理和个人资料共用编辑版本。
+	Version uint64 `json:"version" gorm:"not null;default:1"`
 	// 兼容旧表非空列；权限迁移完成后不再使用此字段授权。
 	LegacyRole   string   `json:"-" gorm:"column:role;size:32;not null;default:''"`
 	PasswordHash string   `json:"-" gorm:"size:100;not null"`
@@ -61,6 +63,7 @@ func (m *SystemUser) TableName() string { return "lambo_accounts" }
 // SystemUserPayload 仅接收可编辑字段；指针区分缺省与合法零值。
 // DeptID 缺省时 repository 保持原值不覆盖；PostIDs 缺省时按空列表替换岗位关联。
 type SystemUserPayload struct {
+	Version  uint64   `json:"version"`
 	RoleIDs  []uint64 `json:"roleIds"`
 	PostIDs  []uint64 `json:"postIds"`
 	DeptID   *uint64  `json:"deptId"`

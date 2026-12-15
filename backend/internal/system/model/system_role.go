@@ -23,6 +23,8 @@ var (
 )
 
 type SystemRole struct {
+	// 角色信息、状态和授权共用编辑版本。
+	Version          uint64   `json:"version" gorm:"not null;default:1"`
 	DelegableMenuIDs []uint64 `json:"delegableMenuIds" gorm:"-"`
 	MenuIDs          []uint64 `json:"menuIds" gorm:"-"`
 	ID               uint64   `json:"id" gorm:"primaryKey"`
@@ -46,6 +48,7 @@ func (m *SystemRole) TableName() string { return "system_role" }
 // DataScope 为可选：数据范围的正式配置走独立的 system:datascope:* 接口，
 // 普通角色编辑不写入该列，避免绕过独立权限提升数据范围。
 type SystemRolePayload struct {
+	Version          uint64     `json:"version"`
 	DelegableMenuIDs []uint64   `json:"delegableMenuIds"`
 	MenuIDs          []uint64   `json:"menuIds"`
 	Code             *string    `json:"code"`

@@ -55,11 +55,15 @@ func (h *Handler) actionError(ctx *gin.Context, err error) {
 func (h *AuthHandler) saveProfile(ctx *gin.Context) {
 	var p struct {
 		RealName string
+		Version  uint64
 		model.AccountProfile
 	}
-	err := readObject(ctx, 70000, &p, "realName", "email", "introduction", "avatar")
+	err := readObject(ctx, 70000, &p, "realName", "email", "introduction", "avatar", "version")
+	if err == nil && p.Version == 0 {
+		err = fmt.Errorf("%w：请提供有效的资料版本", model.ErrIAMInvalid)
+	}
 	if err == nil {
-		err = h.auth.SaveProfile(ctx.Request.Context(), currentAccount(ctx).ID, p.RealName, p.AccountProfile)
+		err = h.auth.SaveProfile(ctx.Request.Context(), currentAccount(ctx).ID, p.Version, p.RealName, p.AccountProfile)
 	}
 	if err != nil {
 		h.actionError(ctx, err)

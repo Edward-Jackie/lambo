@@ -173,7 +173,7 @@ func (r *systemUserRepository) UpdateSystemUser(ctx context.Context, id uint64, 
 		if payload.DeptID != nil {
 			values["dept_id"] = *payload.DeptID
 		}
-		if err := tx.Model(&item).Updates(values).Error; err != nil {
+		if err := updateIAMVersion(tx, &item, id, payload.Version, values); err != nil {
 			return err
 		}
 		if err := setAccountRoles(tx, ctx, id, payload.RoleIDs); err != nil {
